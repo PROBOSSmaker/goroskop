@@ -12,7 +12,6 @@
 
   var WEEKDAYS = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
   var MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
-  var LABELS = { sad: "Шанс, что всё наладится", love: "Уверенность звёзд", yesno: "Уверенность звёзд" };
 
   function $(id) { return document.getElementById(id); }
 
@@ -127,6 +126,32 @@
   var renderedDay = "";
 
   // ---------- ответы на вопросы ----------
+  // Утка разбирает вопрос прямо в телефоне, ничего никуда не отправляя:
+  // что спросили (да/нет, «когда», «А или Б»), про что, и не про плохое ли событие.
+  // «Сломаю ли я ногу?» → «Не сломаешь», «Сломала ногу» → «До свадьбы заживёт».
+  var Q = D.ask;
+  var LEAD = ["как думаешь", "как считаешь", "как ты думаешь", "скажи", "подскажи", "утка", "звезды", "интересно", "слушай", "а", "ну", "и", "так"];
+  var WH = {
+    "когда": "when", "почему": "why", "зачем": "why", "отчего": "why", "кто": "who", "сколько": "howmany",
+    "как": "how", "что": "what", "чего": "what", "где": "where", "куда": "where",
+    "какой": "which", "какая": "which", "какое": "which", "какие": "which", "какую": "which", "каким": "which"
+  };
+  var ADVICE = ["стоит ли", "стоит мне", "мне стоит", "надо ли", "мне надо", "нужно ли", "мне нужно", "можно ли", "мне можно", "можно я", "можно мне", "есть ли смысл", "имеет ли смысл", "лучше ли", "пора ли", "хорошая ли идея"];
+  var FUTURE = ["буду", "будешь", "будет", "будут", "стану", "станет", "станут", "ли", "если", "вдруг", "завтра", "послезавтра", "потом", "скоро", "ждет", "ждут", "случится", "может", "боюсь"];
+  var NOW = ["у меня", "=мне", "=опять", "=снова", "=уже", "=сейчас"];
+  // «Когда пройдёт простуда?» — она уже есть, утешаем, а не обещаем, что её не будет
+  var HEALING = ["перестан", "=пройдет", "=пройдут", "=пройти", "вылечи", "=лечиться", "=лечить", "длит", "=закончится", "=прекратится"];
+  var HEALING_NOW = HEALING.concat(["=сколько", "=долго", "=когда"]);
+  var PREPS = ["в", "во", "на", "к", "ко", "с", "со", "у", "за", "по", "из", "от", "до", "о", "об", "для", "при", "без", "под", "над"];
+  var EITHER_LEAD = ["а", "и", "ну", "так", "что", "чего", "лучше", "мне", "нам", "выбрать", "выбери", "выбирать", "какой", "какая", "какое", "какие", "какую", "кого", "куда", "где", "как", "ли", "сегодня", "завтра", "думаешь", "считаешь", "скажи", "подскажи", "утка", "звезды"];
+  var FLIP = {
+    "я": "ты", "мне": "тебе", "меня": "тебя", "мной": "тобой", "мой": "твой", "моя": "твоя", "мое": "твоё", "моё": "твоё",
+    "мои": "твои", "моего": "твоего", "моей": "твоей", "моих": "твоих", "моим": "твоим", "моими": "твоими", "моему": "твоему", "мою": "твою"
+  };
+  var ORD = ["первый", "второй", "третий", "четвёртый", "пятый", "шестой"];
+  var DOMAINS = ["study", "event", "weather", "beauty", "money", "love", "day"];
+
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function normalize(s) {
     return s.toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9\s-]/g, " ").replace(/\s+/g, " ").trim();
   }
@@ -134,6 +159,7 @@
     var exact = w.charAt(0) === "=";
     return (exact ? "=" : "") + w.slice(exact ? 1 : 0).toLowerCase().replace(/ё/g, "е");
   }
+  // Слово совпадает с началом слова вопроса; «=слово» — целиком; фраза ищется с начала слова
   function matches(rawWord, qn, words) {
     var w = normWord(rawWord);
     if (w.indexOf(" ") >= 0) return (" " + qn + " ").indexOf(" " + w) >= 0;
@@ -141,68 +167,412 @@
     for (var i = 0; i < words.length; i++) if (words[i].indexOf(w) === 0) return true;
     return false;
   }
-  function topicFor(qn, words) {
-    var topics = D.ask.topics;
-    for (var i = 0; i < topics.length; i++) {
-      var t = topics[i];
-      var starts = t.starts || [];
-      for (var s = 0; s < starts.length; s++) if (qn.indexOf(starts[s]) === 0) return t;
-      var list = t.words || [];
-      for (var j = 0; j < list.length; j++) if (matches(list[j], qn, words)) return t;
+  function listOf(x) { return typeof x === "string" ? (Q.lists[x] || []) : (x || []); }
+  function anyOf(entries, c) {
+    entries = listOf(entries);
+    for (var i = 0; i < entries.length; i++) if (matches(entries[i], c.qn, c.words)) return entries[i];
+    return null;
+  }
+  function hasExact(words, list) {
+    for (var i = 0; i < list.length; i++) if (words.indexOf(list[i]) >= 0) return true;
+    return false;
+  }
+  // «сломаю|сломать» — только целые слова или фразы целиком
+  function hasForm(key, c) {
+    var parts = key.split("|");
+    for (var i = 0; i < parts.length; i++) {
+      var f = normWord(parts[i]);
+      if (f.indexOf(" ") >= 0 ? (" " + c.qn + " ").indexOf(" " + f + " ") >= 0 : c.words.indexOf(f) >= 0) return true;
     }
-    return topics[topics.length - 1];
+    return false;
+  }
+  function byId(list, id) {
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function topicById(id) { return byId(Q.topics, id); }
+
+  var goodMap = null;
+  function goodFor(word) {
+    if (!goodMap) {
+      goodMap = {};
+      Object.keys(Q.good).forEach(function (k) {
+        var v = Q.good[k].split("|");
+        k.split("|").forEach(function (f) { goodMap[normWord(f)] = { title: v[0], hint: v[1] || "" }; });
+      });
+    }
+    return own(goodMap, word) ? goodMap[word] : null;
+  }
+
+  function context(q, d) {
+    var qn = normalize(q);
+    var words = qn ? qn.split(" ") : [];
+    // «Как думаешь, …», «скажи, …» смысла не меняют
+    var core = words.slice(), changed = true;
+    while (changed && core.length > 1) {
+      changed = false;
+      for (var i = 0; i < LEAD.length; i++) {
+        var lw = LEAD[i].split(" ");
+        if (lw.length < core.length && lw.every(function (w, k) { return core[k] === w; })) {
+          core = core.slice(lw.length);
+          changed = true;
+          break;
+        }
+      }
+    }
+    var c = { q: q, qn: qn, words: words, core: core.join(" "), d: d, asked: q.indexOf("?") >= 0 };
+    c.form = formOf(core, c.core);
+    c.advice = ADVICE.some(function (p) { return (" " + qn + " ").indexOf(" " + p + " ") >= 0; });
+    c.future = hasExact(words, FUTURE);
+    c.r = rng(hash(qn + "|" + isoDate(d)));
+    return c;
+  }
+
+  // Какой это вопрос: да/нет, «а если…», «когда», «почему», «кто», «сколько»…
+  function formOf(core, coreStr) {
+    if (core.indexOf("ли") >= 0) return "yesno";
+    if (/^(что )?(будет )?если /.test(coreStr)) return "whatif";
+    for (var i = 0; i < Math.min(3, core.length); i++) if (own(WH, core[i])) return WH[core[i]];
+    return "yesno";
+  }
+
+  // Про будущее спрашивают («будет ли?») или это уже случилось / происходит сейчас
+  function tenseOf(c, nowEntry) {
+    if (anyOf(nowEntry ? HEALING_NOW : HEALING, c)) return "now";
+    if (c.future) return "future";
+    if (nowEntry || anyOf(NOW, c)) return "now";
+    return c.asked ? "future" : "now";
   }
 
   function answerFor(q, d) {
-    var qn = normalize(q);
-    var words = qn ? qn.split(" ") : [];
-    var t = topicFor(qn, words);
-    var r = rng(hash(qn + "|" + isoDate(d)));
-    var a = t.id === "meet" ? meetAnswer(d, r) : topicAnswer(t, qn, words, r);
+    var a = analyze(q, d, true);
     a.q = q;
     a.day = isoDate(d);
     return a;
   }
 
-  function topicAnswer(t, qn, words, r) {
-    var noun = null, many = false;
+  function analyze(q, d, withEither) {
+    var c = context(q, d);
+    // Тяжёлые мысли: только забота, и в историю такое не сохраняем
+    if (anyOf(Q.crisis.words, c)) return { title: Q.crisis.title, text: Q.crisis.text, chance: null, note: "", label: "", keep: false };
+    var a = withEither ? eitherAnswer(c) : null;
+    if (a) return a;
+    var t = topicFor(c, "first");
+    if (t) return topicAnswer(t, c);
+    var hit = findBad(c);
+    if (hit) return hit.tense === "future" ? calmAnswer(hit, c) : healAnswer(hit, c);
+    t = topicFor(c, "early");
+    if (t) return t.meet ? meetAnswer(c) : topicAnswer(t, c);
+    t = topicFor(c, "");
+    // «Мне стоит пойти?», «Всё будет хорошо?» — это тоже вопросы да/нет
+    if ((!t || t.id === "day") && c.advice) t = topicById("yesno");
+    if (!t && c.asked && c.form === "yesno") t = topicById("yesno");
+    return formAnswer(c) || goodAnswer(c) || topicAnswer(t || topicById("general"), c);
+  }
+
+  function topicMatches(t, c) {
+    if (t.maxWords && c.words.length > t.maxWords) return false;
+    if (t.need && !anyOf(t.need, c)) return false;
+    if (t.unless && anyOf(t.unless, c)) return false;
+    var starts = t.starts || [];
+    for (var s = 0; s < starts.length; s++) if (c.core.indexOf(starts[s]) === 0) return true;
+    return !!anyOf(t.words || [], c);
+  }
+  function topicFor(c, stage) {
+    for (var i = 0; i < Q.topics.length; i++) {
+      var t = Q.topics[i];
+      if ((t.stage || "") === stage && topicMatches(t, c)) return t;
+    }
+    return null;
+  }
+  // Строки темы; у свидания и салона они свои (linesBy)
+  function topicLines(t, c) {
+    var by = t.linesBy || {};
+    for (var k in by) {
+      if (own(by, k) && matches(k, c.qn, c.words)) {
+        var o = topicById(by[k]);
+        if (o && o.lines) return o.lines;
+      }
+    }
+    return t.lines;
+  }
+  // Тема, про которую вопрос: из неё берём строки к ответу
+  function domainTopic(c) {
+    for (var i = 0; i < DOMAINS.length; i++) {
+      var t = topicById(DOMAINS[i]);
+      if (t && topicMatches(t, c)) return t;
+    }
+    return null;
+  }
+
+  // Ищем плохое: «сломаю», «заболела», «будет ли больно», «вдруг не сдам»
+  function findBad(c) {
+    for (var i = 0; i < Q.bad.length; i++) {
+      var g = Q.bad[i], hit = null;
+      if (g.adviceOnly && !c.advice) continue;
+      if (g.need && !anyOf(g.need, c)) continue;
+      if (g.unless && anyOf(g.unless, c)) continue;
+      var future = g.future || {};
+      for (var k in future) {
+        if (own(future, k) && hasForm(k, c)) { hit = { tense: "future", verb: future[k] }; break; }
+      }
+      if (!hit && g.past && anyOf(g.past, c)) hit = { tense: "past" };
+      if (!hit && g.now && anyOf(g.now, c)) hit = { tense: tenseOf(c, true) };
+      if (!hit && g.nouns && anyOf(g.nouns, c)) hit = { tense: tenseOf(c, false), fixed: fixedFor(g, c) };
+      if (hit) {
+        hit.group = g;
+        hit.texts = g.like ? byId(Q.bad, g.like) : g;
+        return hit;
+      }
+    }
+    // «Будет ли больно?» → «Больно не будет»
+    for (var s in Q.states) {
+      if (!own(Q.states, s) || !matches(s, c.qn, c.words)) continue;
+      var v = Q.states[s].split("|");
+      var texts = v[1] ? byId(Q.bad, v[1]) : null;
+      if (tenseOf(c, false) === "future") return { tense: "future", fixed: v[0], texts: texts };
+      if (texts) return { tense: "now", texts: texts }; // «мне больно» — утешить
+    }
+    // «Вдруг не сдам?», «он не пишет» — это тревога, отвечаем «Сдашь»
+    for (var w = 1; w < c.words.length; w++) {
+      var good = c.words[w - 1] === "не" ? goodFor(c.words[w]) : null;
+      if (good) return { tense: "future", fixed: good.title, hint: good.hint };
+    }
+    return null;
+  }
+  function fixedFor(g, c) {
+    var f = g.fixed || {};
+    for (var k in f) if (own(f, k) && matches(k, c.qn, c.words)) return f[k];
+    return "";
+  }
+
+  // Строки к ответу: свои у группы, из её темы или из темы вопроса
+  function linesFor(t, c, hint) {
+    var from = hint || t.linesFrom || "";
+    if (from === "love" && t.notLove && anyOf(t.notLove, c)) from = "topic";
+    if (from && from !== "topic") {
+      var tp = topicById(from);
+      if (tp && tp.lines) return tp.lines;
+    }
+    if (t.lines && !from) return t.lines;
+    var m = domainTopic(c);
+    return (m && topicLines(m, c)) || t.lines || Q.calm.lines;
+  }
+
+  // Спросила про плохое в будущем: «Не сломаешь», «Больно не будет», «Не стоит»
+  function calmAnswer(hit, c) {
+    var g = hit.group || {}, t = hit.texts || {};
+    var title;
+    if (g.adviceOnly) title = pick(t.titles, c.r);
+    else if (hit.verb) title = "Не " + hit.verb;
+    else if (hit.fixed) title = hit.fixed;
+    else if (c.form === "howmany") title = "Нисколько";
+    else if (hasExact(c.words, ["будет", "будут"])) title = "Не будет";
+    else if (hasExact(c.words, ["буду"])) title = "Не будешь";
+    else title = pick(t.titles || Q.calm.titles, c.r);
+    return {
+      title: title,
+      text: pick(linesFor(t, c, hit.hint), c.r),
+      chance: 100,
+      label: "Уверенность звёзд",
+      note: g.adviceOnly ? "Но решать всё равно тебе ❤️" : pick(Q.sureNotes, c.r)
+    };
+  }
+
+  // Плохое уже случилось: утешить
+  function healAnswer(hit, c) {
+    var t = hit.texts || {};
+    var sad = topicById("sad");
+    if (!t.healLines) return topicAnswer(sad, c);
+    var text = pick(t.healLines, c.r);
+    return {
+      title: pick(t.healTitles, c.r),
+      text: text,
+      chance: 100,
+      label: "Шанс, что всё наладится",
+      note: text.indexOf("MikleT") >= 0 ? "" : pick(sad.notes, c.r)
+    };
+  }
+
+  // «Сдам ли я?» → «Сдашь», «Напишет ли он?» → «Напишет»
+  function goodAnswer(c) {
+    if ((c.form !== "yesno" && c.form !== "whatif") || c.advice) return null;
+    for (var i = 0; i < c.words.length; i++) {
+      var g = goodFor(c.words[i]);
+      if (!g) continue;
+      var love = g.hint === "love";
+      var m = love ? topicById("love") : domainTopic(c);
+      var chance = love ? 100 : 86 + Math.floor(c.r() * 14);
+      return {
+        title: g.title,
+        text: pick(m ? topicLines(m, c) : Q.yes.sureLines, c.r),
+        chance: chance,
+        label: "Уверенность звёзд",
+        note: love ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance))
+      };
+    }
+    return null;
+  }
+
+  // «Когда…», «Сколько…», «Почему…», «Кто…»
+  function formAnswer(c) {
+    var F = Q.forms;
+    if (c.form === "when") return anyOf("newYear", c) ? newYearAnswer(c, true) : simpleAnswer(F.when, c);
+    if (c.form === "howmany") {
+      if (anyOf("newYear", c)) return newYearAnswer(c, false);
+      if (anyOf(["=стоит", "=стоят", "=стоить"], c)) return null; // про цену — ответит тема money
+      if (anyOf(F.howmanyStudy.words, c)) return simpleAnswer(F.howmanyStudy, c);
+      var generous = anyOf(Q.positive, c) && !anyOf(F.howmanyGood.unless, c);
+      return simpleAnswer(generous ? F.howmanyGood : F.howmany, c);
+    }
+    if (c.form === "why") return simpleAnswer(anyOf(F.whyBest.words, c) ? F.whyBest : F.why, c);
+    if (c.form === "who") {
+      if (anyOf("love", c)) return simpleAnswer(F.whoLove, c);
+      if (anyOf("win", c)) return simpleAnswer(F.whoWin, c);
+    }
+    return null;
+  }
+  function simpleAnswer(b, c) {
+    var chance = b.sure ? 100 : 86 + Math.floor(c.r() * 14);
+    return {
+      title: pick(b.titles, c.r),
+      text: pick(b.lines, c.r),
+      chance: chance,
+      label: "Уверенность звёзд",
+      note: b.sure ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance))
+    };
+  }
+  function newYearAnswer(c, when) {
+    var m = c.d.getMonth(), day = c.d.getDate();
+    var title = m === 11 && day === 31 ? "Уже сегодня ночью" : (when ? "Через " : "") + daysWord(daysToNewYear(c.d));
+    return { title: title, text: pick(Q.forms.newYear.lines, c.r), chance: 100, label: "Уверенность звёзд", note: "Звёзды считали по календарю." };
+  }
+
+  // «Пицца или суши?», «Надеть платье или джинсы?», «Сдам или завалю?»
+  function isInf(w) { return w.length > 3 && /(ть|ться|ти|тись|чь|чься)$/.test(w); }
+  function eitherAnswer(c) {
+    var s = c.q.replace(/[?!.…"«»()]+/g, " ").replace(/\s+/g, " ").trim();
+    var parts = s.split(/\s+или\s+/i);
+    if (parts.length < 2 || !parts[0] || !parts[parts.length - 1]) return null;
+    var last = parts[parts.length - 1].split(",")[0].trim();
+    var lastN = normalize(last);
+    // «Сдам или нет?», «Сдам или не сдам?» — это вопрос да/нет
+    if (lastN === "нет" || lastN === "не" || lastN.indexOf("не ") === 0) return analyze(parts.slice(0, -1).join(" или "), c.d, false);
+    if (anyOf("love", c)) return null; // «любит или нет» ответит тема love
+    var head = parts[0];
+    var cut = Math.max(head.lastIndexOf(":"), head.lastIndexOf(" — "), head.lastIndexOf(" - "), head.lastIndexOf(";"));
+    if (cut >= 0) head = head.slice(cut + 1);
+    var chunks = head.split(/\s*,\s*/).filter(function (x) { return normalize(x); });
+    // «Как думаешь, пицца…», «Кто прав, я…» — вводная часть, а не вариант
+    while (chunks.length > 1 && normalize(chunks[0]).split(" ").every(function (w, i) { return EITHER_LEAD.indexOf(w) >= 0 || (i === 0 && own(WH, w)); })) chunks.shift();
+    while (chunks.length > 1 && own(WH, normalize(chunks[0]).split(" ")[0])) chunks.shift();
+    var raw = chunks.concat(parts.slice(1, -1), [last]).map(function (x) { return x.replace(/[,;:]+$/, "").trim(); });
+    if (raw.length < 2) return null;
+
+    // Что показать в ответе: «Мне пойти в кино» → «в кино», если второй вариант «в театр»
+    var shown = raw.slice();
+    var L = shown[0].split(" "), R = last.split(" ");
+    while (L.length > 1 && EITHER_LEAD.indexOf(normalize(L[0])) >= 0) L.shift();
+    if (shown.length === 2 && L.length > R.length) {
+      var r0 = normalize(R[0]), at = -1, i;
+      if (PREPS.indexOf(r0) >= 0) {
+        for (i = L.length - 1; i >= 0; i--) if (normalize(L[i]) === r0) { at = i; break; }
+      } else if (isInf(r0)) {
+        for (i = 0; i < L.length; i++) if (isInf(normalize(L[i]))) { at = i; break; }
+      }
+      L = at >= 0 ? L.slice(at) : L.slice(L.length - R.length);
+    }
+    shown[0] = L.join(" ");
+    // «Пицца или суши на ужин» → «суши»
+    if (shown.length === 2 && L.length === 1 && R.length > 1 && PREPS.indexOf(normalize(R[1])) >= 0) shown[1] = R[0];
+    for (var j = 0; j < shown.length; j++) if (!normalize(shown[j]) || shown[j].split(" ").length > 6) return null;
+
+    // Варианты с плохим («завалю»), с «не» или с кофе звёзды не выбирают
+    var ok = [];
+    for (var k = 0; k < raw.length; k++) {
+      var oc = context(raw[k], c.d);
+      if (oc.words.indexOf("не") < 0 && !anyOf(Q.either.avoid, oc) && !findBad(oc)) ok.push(k);
+    }
+    if (ok.length === 1) {
+      // «Сдам или завалю?» → остаётся «Сдам», отвечаем как на «Сдам?»
+      var one = context(raw[ok[0]], c.d);
+      if (one.words.indexOf("ли") >= 0 || one.words.some(function (w) { return goodFor(w); })) return analyze(raw[ok[0]], c.d, false);
+    }
+    if (!ok.length) ok = raw.map(function (x, n) { return n; });
+    var best = ok.filter(function (n) { return anyOf(Q.either.prefer, context(raw[n], c.d)); });
+    if (best.length) ok = best;
+    var n = ok[Math.floor(c.r() * ok.length)];
+    var o = tidyOption(shown[n], shown);
+    var titles = Q.either.titles.filter(function (x) { return !anyOf("them", c) || x.indexOf("Выбирай") < 0; });
+    var title = o.length <= 26 ? pick(titles, c.r).replace("{o}", o) : "Звёзды за " + ORD[n] + " вариант";
+    if (o === "ты") title = "Ты, конечно";
+    var chance = 86 + Math.floor(c.r() * 14);
+    return { title: title, text: pick(Q.either.lines, c.r), chance: chance, label: "Уверенность звёзд", note: pick(Q.notes, c.r).replace("{r}", String(100 - chance)) };
+  }
+  // «мой парень» → «твой парень», «Пицца» → «пицца», если она пишет с маленькой
+  function tidyOption(o, all) {
+    var s = o.split(" ").filter(function (w) { return normalize(w) !== "ли"; }).map(function (w) {
+      var low = w.toLowerCase();
+      return own(FLIP, low) ? FLIP[low] : w;
+    }).join(" ");
+    var lower = all.some(function (x) { return x !== o && /^[a-zа-яё]/.test(x); });
+    if (lower && /^[A-ZА-ЯЁ][a-zа-яё]/.test(s)) s = s.charAt(0).toLowerCase() + s.slice(1);
+    return s;
+  }
+
+  function topicAnswer(t, c) {
+    var r = c.r, noun = null, many = false, fixed = null, k;
     if (t.nouns) {
-      for (var k in t.nouns) {
-        if (Object.prototype.hasOwnProperty.call(t.nouns, k) && matches(k, qn, words)) {
+      for (k in t.nouns) {
+        if (own(t.nouns, k) && matches(k, c.qn, c.words)) {
           var v = t.nouns[k].split("|");
           noun = v[0]; many = v[1] === "pl";
           break;
         }
       }
     }
-    var fixed = null;
     if (t.nounTitles) {
-      for (var f in t.nounTitles) {
-        if (Object.prototype.hasOwnProperty.call(t.nounTitles, f) && matches(f, qn, words)) { fixed = t.nounTitles[f]; break; }
+      for (k in t.nounTitles) {
+        if (own(t.nounTitles, k) && matches(k, c.qn, c.words)) { fixed = t.nounTitles[k]; break; }
       }
     }
-    var titles = t.titles.filter(function (x) { return noun || x.indexOf("{N}") < 0; });
-    var title = pick(titles, r);
-    if (fixed) title = fixed;
+    var pool = t.titles, lines = topicLines(t, c);
+    if (t.id === "yesno") {
+      var Y = Q.yes;
+      if (c.advice) {
+        pool = c.words.indexOf("можно") >= 0 ? Y.adviceTitles["можно"] : c.words.indexOf("стоит") >= 0 ? Y.adviceTitles["стоит"] : Y.adviceTitles.other;
+        lines = Y.adviceLines;
+      } else if (anyOf(Q.positive, c)) {
+        pool = Y.sureTitles; lines = Y.sureLines;
+      } else {
+        // Непонятно, хорошее спросили или плохое: ответ, который подходит к любому
+        pool = Y.safeTitles; lines = Y.safeLines;
+      }
+    } else if (t.yesTitles && c.form === "yesno" && !c.advice) {
+      pool = t.yesTitles;
+    }
+    var titles = pool.filter(function (x) { return noun || x.indexOf("{N}") < 0; });
+    var title = fixed || pick(titles, r);
     if (noun) {
       title = title.replace("{N}", noun);
       if (many) title = title.replace("пройдёт", "пройдут");
     }
-    var text = pick(t.lines, r);
-    var chance = 86 + Math.floor(r() * 14);
-    var note = pick(t.notes || D.ask.notes, r).replace("{r}", String(100 - chance));
-    return { title: title, text: text, chance: chance, note: note, label: LABELS[t.id] || "Шанс на успех" };
+    var text = pick(lines, r);
+    if (t.noMeter) return { title: title, text: text, chance: null, note: "", label: "", keep: false };
+    var chance = t.chance || (t.sure ? 100 : 86 + Math.floor(r() * 14));
+    var note = pick(t.notes || (t.sure ? Q.sureNotes : Q.notes), r).replace("{r}", String(100 - chance));
+    return { title: title, text: text, chance: chance, note: note, label: t.label || "Шанс на успех" };
   }
 
-  function meetAnswer(d, r) {
-    var m = d.getMonth(), day = d.getDate();
+  function meetAnswer(c) {
+    var m = c.d.getMonth(), day = c.d.getDate();
     if (m === 11) {
       var text = day === 31
         ? "Уже совсем скоро. Звёзды держат кулачки."
-        : "Звёзды уже отметили в календаре. До Нового года " + daysWord(daysToNewYear(d)) + ".";
+        : "Звёзды уже отметили в календаре. До Нового года " + daysWord(daysToNewYear(c.d)) + ".";
       return { title: "На Новый год", text: text, chance: 100, note: "Тут звёзды уверены на все сто.", label: "Шанс, что звёзды правы" };
     }
-    var chance = 95 + Math.floor(r() * 5);
+    var chance = 95 + Math.floor(c.r() * 5);
     return {
       title: "Это к MikleT",
       text: "Звёзды тут передают слово ему. Спроси лично, он точно знает 🤓",
@@ -241,7 +611,7 @@
       var q = document.createElement("span");
       q.textContent = a.q;
       var s = document.createElement("small");
-      s.textContent = a.title + " · " + a.chance + "%";
+      s.textContent = a.title + (typeof a.chance === "number" ? " · " + a.chance + "%" : "");
       b.appendChild(q);
       b.appendChild(s);
       b.addEventListener("click", function () {
@@ -284,7 +654,7 @@
       $("ask-btn").disabled = false;
       input.value = "";
       showAnswer(a, false);
-      remember(a);
+      if (a.keep !== false) remember(a); // «привет» и тяжёлые мысли в историю не пишем
       haptic("success");
     }, reduceMotion ? 350 : 1300);
   }
@@ -294,28 +664,35 @@
     $("a-q").textContent = "«" + a.q + "»";
     $("a-title").textContent = a.title;
     $("a-text").textContent = a.text;
+    // У бережных ответов шкалы нет
+    var hasChance = typeof a.chance === "number";
+    $("a-chance-row").hidden = !hasChance;
     $("a-label").textContent = a.label || "Шанс на успех";
-    $("a-chance").textContent = a.chance + "%";
-    $("a-meter").setAttribute("aria-valuenow", a.chance);
+    $("a-chance").textContent = hasChance ? a.chance + "%" : "";
+    $("a-meter").setAttribute("aria-valuenow", hasChance ? a.chance : 0);
     $("a-meter").setAttribute("aria-label", a.label || "Шанс на успех");
     $("a-note").textContent = a.note || "";
+    $("a-note").hidden = !a.note;
     var box = $("answer");
     box.hidden = false;
     box.classList.remove("pop");
     void box.offsetWidth;
     box.classList.add("pop");
     $("a-bar").style.width = "0";
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () { $("a-bar").style.width = a.chance + "%"; });
-    });
+    if (hasChance) {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { $("a-bar").style.width = a.chance + "%"; });
+      });
+    }
     box.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: fromHistory ? "start" : "nearest" });
   }
 
   function share() {
     if (!current) return;
+    var title = current.title + (/[.!?…]$/.test(current.title) ? " " : ". ");
     var text = "Спросила у звёзд: «" + current.q + "»\n" +
-      "Ответ: " + current.title + ". " + current.text + "\n" +
-      (current.label || "Шанс на успех") + ": " + current.chance + "%";
+      "Ответ: " + title + current.text +
+      (typeof current.chance === "number" ? "\n" + (current.label || "Шанс на успех") + ": " + current.chance + "%" : "");
     var url = "https://t.me/share/url?url=" + encodeURIComponent(APP_LINK) + "&text=" + encodeURIComponent(text);
     haptic("light");
     if (tg && tg.openTelegramLink) {

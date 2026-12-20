@@ -231,6 +231,7 @@ h1, h2, h3, p { margin: 0; }
 .answer-card h2 { font-size: 34px; line-height: 1; }
 .answer-text { font-size: 15px; line-height: 1.45; font-weight: 700; text-wrap: pretty; }
 .chance { display: flex; align-items: center; gap: 10px; }
+.chance[hidden], .note[hidden] { display: none; }
 .chance > span { font-size: 13px; font-weight: 800; color: var(--muted); max-width: 46%; line-height: 1.2; }
 .chance b { font-size: 18px; font-weight: 900; }
 .note { font-size: 12.5px; line-height: 1.4; font-weight: 700; color: var(--muted); }
