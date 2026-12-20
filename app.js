@@ -68,29 +68,61 @@
   }
   function daysWord(n) { return n + " " + plural(n, "день", "дня", "дней"); }
 
-  // ---------- гороскоп на день ----------
-  function horoscopeFor(d) {
-    var n = dayNumber(d), iso = isoDate(d);
-    var custom = (D.custom && D.custom[iso]) || {};
-    var special = (D.special && D.special[iso.slice(5)]) || {};
-    var m = d.getMonth(), day = d.getDate(), dow = d.getDay();
-    var holiday = (m === 0 && day <= 8) || (m === 11 && day === 31);
-    var weekend = dow === 0 || dow === 6;
-    var love = m === 11 ? D.love.concat(D.loveBeforeNY) : D.love;
-    var study = holiday ? D.studyHoliday : weekend ? D.studyWeekend : D.study;
-    var r = rng(hash("extra:" + n));
-    function text(key, list, name) { return custom[key] || special[key] || pickDay(list, name, n); }
-    return {
-      main: text("main", D.main, "main"),
-      love: text("love", love, "love"),
-      study: text("study", study, holiday ? "studyH" : weekend ? "studyW" : "study"),
-      beauty: text("beauty", D.beauty, "beauty"),
-      advice: text("advice", D.advice, "advice"),
-      talisman: pickDay(D.talismans, "talisman", n),
-      color: pickDay(D.colors, "color", n),
-      number: 1 + Math.floor(r() * 33),
-      energy: 74 + Math.floor(r() * 26)
-    };
+  // ---------- расклад «Карта дня» ----------
+  var T = D.tarot;
+  var DECK = {};
+  T.cards.forEach(function (c) { DECK[c.id] = c; });
+  var OPEN_KEY = "rasklad.opened"; // в какой день карта уже открыта (только в этом телефоне)
+  var who = T.fallbackName;        // имя для расклада: берётся из Телеграма
+  var today = null;                // расклад, который сейчас на экране
+
+  // Имя в нужном падеже: «Анна» → «для Анны», «Олег» → «для Олега»
+  var FEM_SOFT = ["любовь", "адель", "нинель", "айгуль", "гузель", "асель", "рахиль", "эсфирь", "юдифь"];
+  function nameForms(raw) {
+    var s = String(raw || "").trim();
+    var m = s.match(/^[А-ЯЁа-яё]+(?:-[А-ЯЁа-яё]+)*/);
+    if (!m) {
+      s = s.slice(0, 24).trim();
+      return s ? { nom: s, gen: s, dat: s } : T.fallbackName; // латиница и прочее не склоняем
+    }
+    var w = m[0];
+    if (w.length > 1 && w === w.toUpperCase()) w = w.charAt(0) + w.slice(1).toLowerCase();
+    w = w.charAt(0).toUpperCase() + w.slice(1);
+    var low = w.toLowerCase(), stem = w.slice(0, -1), last = low.slice(-1), prev = low.slice(-2, -1);
+    if (FEM_SOFT.indexOf(low) >= 0) return { nom: w, gen: stem + "и", dat: stem + "и" };
+    if (last === "я") return { nom: w, gen: stem + "и", dat: stem + (prev === "и" ? "и" : "е") };
+    if (last === "а") return { nom: w, gen: stem + (/[гкхжшчщ]/.test(prev) ? "и" : "ы"), dat: stem + "е" };
+    if (last === "й" || last === "ь") return { nom: w, gen: stem + "я", dat: stem + "ю" };
+    if (/[бвгджзклмнпрстфхцчшщ]/.test(last)) return { nom: w, gen: w + "а", dat: w + "у" };
+    return { nom: w, gen: w, dat: w };
+  }
+  function fill(text, nf) {
+    return String(text || "").replace(/\{name(_r|_d)?\}/g, function (all, k) {
+      return k === "_r" ? nf.gen : k === "_d" ? nf.dat : nf.nom;
+    });
+  }
+
+  // Карта дня: одна и та же весь день; свой расклад на дату (custom) и особые дни (special) важнее
+  function specialCard(d) {
+    var s = T.special && T.special[isoDate(d).slice(5)];
+    return (s && s.card) || "";
+  }
+  function readingFor(d) {
+    var iso = isoDate(d), n = dayNumber(d);
+    var set = (T.custom && T.custom[iso]) || (T.special && T.special[iso.slice(5)]) || null;
+    var card = set && set.card && DECK[set.card];
+    if (!card) {
+      card = pickDay(T.cards, "tarot", n);
+      // За неделю до особого дня и неделю после его карта не выпадает, чтобы не повторяться
+      for (var k = -7; k <= 7; k++) {
+        if (k && specialCard(new Date(d.getFullYear(), d.getMonth(), d.getDate() + k)) === card.id) {
+          card = pickDay(T.cards, "tarot-alt", n);
+          break;
+        }
+      }
+    }
+    var src = set && set.p1 ? set : card;
+    return { card: card, p1: src.p1, p2: src.p2, sum: src.sum, iso: iso, d: d };
   }
 
   function countdownText(d) {
@@ -101,36 +133,147 @@
     return "";
   }
 
+  // ---------- рисунок карты ----------
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  function svgEl(name, attrs) {
+    var e = document.createElementNS(SVG_NS, name);
+    for (var k in attrs) if (own(attrs, k)) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  function useSym(id, x, y, s, sw) { return svgEl("use", { href: "#" + id, x: x, y: y, width: s, height: s, "stroke-width": sw }); }
+  var SUITS = {
+    cups: { emblem: "s-cup", name: "Кубки" },
+    pent: { emblem: "s-coin", name: "Пентакли" },
+    wands: { emblem: "s-wand", name: "Жезлы" },
+    swords: { emblem: "s-sword", name: "Мечи" }
+  };
+  // Где стоят значки масти на числовых картах и какого они размера
+  var PIPS = {
+    2: { s: 42, at: [[50, 27], [50, 73]] },
+    3: { s: 40, at: [[50, 24], [28, 72], [72, 72]] },
+    4: { s: 40, at: [[29, 29], [71, 29], [29, 71], [71, 71]] },
+    6: { s: 32, at: [[29, 17], [71, 17], [29, 50], [71, 50], [29, 83], [71, 83]] },
+    8: { s: 29, at: [[27, 14], [73, 14], [50, 32], [27, 50], [73, 50], [50, 68], [27, 86], [73, 86]] },
+    9: { s: 26, at: [[27, 13], [73, 13], [27, 38], [73, 38], [50, 50], [27, 62], [73, 62], [27, 87], [73, 87]] },
+    10: { s: 26, at: [[27, 13], [73, 13], [50, 26], [27, 38], [73, 38], [27, 62], [73, 62], [50, 74], [27, 87], [73, 87]] }
+  };
+  var COURT = { page: "m-letter", knight: "m-horseshoe", queen: "e-crown", king: "m-crown2" };
+  var ROMAN = ["0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX", "XXI"];
+
+  function cardArt(card) {
+    var svg = svgEl("svg", { viewBox: "0 0 100 100", "class": "tc-art", "aria-hidden": "true", focusable: "false" });
+    var rk = card.rank;
+    if (!card.suit || rk === 1) svg.appendChild(svgEl("circle", { cx: 50, cy: 50, r: 47, "class": "tc-halo" }));
+    if (!card.suit) {
+      if (card.art === "duck") svg.appendChild(svgEl("use", { href: "#duck", x: 13, y: 9, width: 74, height: 77 }));
+      else svg.appendChild(useSym("e-" + card.art, 8, 8, 84, 2.9));
+      return svg;
+    }
+    var em = SUITS[card.suit].emblem;
+    if (rk === 1) {
+      svg.appendChild(useSym(em, 12, 12, 76, 3.1));
+    } else if (PIPS[rk]) {
+      var s = PIPS[rk].s;
+      PIPS[rk].at.forEach(function (p) { svg.appendChild(useSym(em, p[0] - s / 2, p[1] - s / 2, s, 150 / s)); });
+    } else {
+      svg.appendChild(useSym(COURT[rk], 30, 0, 40, 5.6));
+      svg.appendChild(useSym(em, 18, 32, 66, 3.4));
+    }
+    return svg;
+  }
+  function span(cls, text) {
+    var e = document.createElement("span");
+    e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function cardFace(card) {
+    var f = span("tc-face tc-" + (card.suit || "major"));
+    f.appendChild(span("tc-top", card.suit ? SUITS[card.suit].name : ROMAN[card.num]));
+    f.appendChild(cardArt(card));
+    f.appendChild(span("tc-name", card.name));
+    return f;
+  }
+  function cardBack() {
+    var b = span("tc-back");
+    var svg = svgEl("svg", { viewBox: "0 0 100 100", "class": "tc-medal", "aria-hidden": "true", focusable: "false" });
+    svg.appendChild(useSym("back-medal", 0, 0, 100, 3));
+    b.appendChild(svg);
+    b.appendChild(span("", "MikleT"));
+    return b;
+  }
+
+  // ---------- экран «Расклад» ----------
+  function loadOpened() { try { return localStorage.getItem(OPEN_KEY) || ""; } catch (e) { return ""; } }
+  function saveOpened(iso) { try { localStorage.setItem(OPEN_KEY, iso); } catch (e) { /* не страшно */ } }
+
+  function renderReading() {
+    if (!today) return;
+    var d = today.d;
+    $("r-title").textContent = "Расклад «Карта дня» для " + who.gen;
+    $("r-date").textContent = "Дата гадания: " + pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear();
+    $("r-card").textContent = today.card.name;
+    $("r-p1").textContent = fill(today.p1, who);
+    $("r-p2").textContent = fill(today.p2, who);
+    $("r-sum").textContent = fill(today.sum, who);
+  }
+
   function renderToday() {
     var d = new Date();
-    var h = horoscopeFor(d);
+    today = readingFor(d);
     $("date").textContent = WEEKDAYS[d.getDay()] + ", " + d.getDate() + " " + MONTHS[d.getMonth()];
     var cd = countdownText(d);
     $("countdown").textContent = cd;
     $("countdown").hidden = !cd;
-    $("h-main").textContent = h.main;
-    $("h-love").textContent = h.love;
-    $("h-study").textContent = h.study;
-    $("h-beauty").textContent = h.beauty;
-    $("h-advice").textContent = h.advice;
-    $("h-talisman").textContent = h.talisman;
-    $("h-number").textContent = h.number;
-    $("h-color").textContent = h.color[0];
-    $("h-swatch").style.background = h.color[1];
-    $("h-energy").textContent = h.energy + "%";
-    $("h-energy-note").textContent = h.energy >= 92 ? "Заряд на максимум" : h.energy >= 84 ? "Хватит на всё" : "Хватит, если не спешить";
-    $("h-energy-meter").setAttribute("aria-valuenow", h.energy);
-    requestAnimationFrame(function () { $("h-energy-bar").style.width = h.energy + "%"; });
-    renderedDay = isoDate(d);
+    var back = $("tarot-back"), front = $("tarot-front");
+    back.textContent = "";
+    back.appendChild(cardBack());
+    front.textContent = "";
+    front.appendChild(cardFace(today.card));
+    $("card-keys").textContent = today.card.keys || "";
+    renderReading();
+    showCard(loadOpened() === today.iso, false);
+    renderedDay = today.iso;
   }
   var renderedDay = "";
+
+  function showCard(open, animate) {
+    var t = $("tarot"), reading = $("reading");
+    t.classList.toggle("instant", !animate);
+    t.classList.toggle("open", open);
+    t.disabled = open;
+    t.setAttribute("aria-label", open ? "Карта дня: " + today.card.name : "Открыть карту дня");
+    $("deck-hint").hidden = open;
+    $("card-keys").hidden = !open || animate;
+    reading.classList.remove("appear");
+    if (!open) { reading.hidden = true; return; }
+    if (!animate) { reading.hidden = false; return; }
+    setTimeout(function () {
+      $("card-keys").hidden = false;
+      reading.hidden = false;
+      void reading.offsetWidth;
+      reading.classList.add("appear");
+      haptic("success");
+      // Чтобы было видно, что ниже расклад, чуть подвигаем экран
+      var top = reading.getBoundingClientRect().top, want = window.innerHeight * 0.55;
+      if (top > want) window.scrollBy({ top: top - want, behavior: "smooth" });
+    }, 700);
+  }
+
+  function openCard() {
+    if (!today || $("tarot").classList.contains("open")) return;
+    if (renderedDay !== isoDate(new Date())) renderToday(); // наступил новый день
+    saveOpened(today.iso);
+    haptic("medium");
+    showCard(true, !reduceMotion);
+  }
 
   // ---------- ответы на вопросы ----------
   // Утка разбирает вопрос прямо в телефоне, ничего никуда не отправляя:
   // что спросили (да/нет, «когда», «А или Б»), про что, и не про плохое ли событие.
   // «Сломаю ли я ногу?» → «Не сломаешь», «Сломала ногу» → «До свадьбы заживёт».
   var Q = D.ask;
-  var LEAD = ["как думаешь", "как считаешь", "как ты думаешь", "скажи", "подскажи", "утка", "звезды", "интересно", "слушай", "а", "ну", "и", "так"];
+  var LEAD = ["как думаешь", "как считаешь", "как ты думаешь", "скажи", "подскажи", "утка", "звезды", "карты", "интересно", "слушай", "а", "ну", "и", "так"];
   var WH = {
     "когда": "when", "почему": "why", "зачем": "why", "отчего": "why", "кто": "who", "сколько": "howmany",
     "как": "how", "что": "what", "чего": "what", "где": "where", "куда": "where",
@@ -143,7 +286,7 @@
   var HEALING = ["перестан", "=пройдет", "=пройдут", "=пройти", "вылечи", "=лечиться", "=лечить", "длит", "=закончится", "=прекратится"];
   var HEALING_NOW = HEALING.concat(["=сколько", "=долго", "=когда"]);
   var PREPS = ["в", "во", "на", "к", "ко", "с", "со", "у", "за", "по", "из", "от", "до", "о", "об", "для", "при", "без", "под", "над"];
-  var EITHER_LEAD = ["а", "и", "ну", "так", "что", "чего", "лучше", "мне", "нам", "выбрать", "выбери", "выбирать", "какой", "какая", "какое", "какие", "какую", "кого", "куда", "где", "как", "ли", "сегодня", "завтра", "думаешь", "считаешь", "скажи", "подскажи", "утка", "звезды"];
+  var EITHER_LEAD = ["а", "и", "ну", "так", "что", "чего", "лучше", "мне", "нам", "выбрать", "выбери", "выбирать", "какой", "какая", "какое", "какие", "какую", "кого", "куда", "где", "как", "ли", "сегодня", "завтра", "думаешь", "считаешь", "скажи", "подскажи", "утка", "звезды", "карты"];
   var FLIP = {
     "я": "ты", "мне": "тебе", "меня": "тебя", "мной": "тобой", "мой": "твой", "моя": "твоя", "мое": "твоё", "моё": "твоё",
     "мои": "твои", "моего": "твоего", "моей": "твоей", "моих": "твоих", "моим": "твоим", "моими": "твоими", "моему": "твоему", "мою": "твою"
@@ -248,13 +391,17 @@
     var a = analyze(q, d, true);
     a.q = q;
     a.day = isoDate(d);
+    // К ответу выпадает карта под тему вопроса (на «привет» и тяжёлые мысли — без карты)
+    var pool = a.kind ? (T.answerCards[a.kind] || T.answerCards.general) : null;
+    if (pool) a.card = pick(pool, rng(hash("card|" + normalize(q) + "|" + a.day)));
+    delete a.kind;
     return a;
   }
 
   function analyze(q, d, withEither) {
     var c = context(q, d);
     // Тяжёлые мысли: только забота, и в историю такое не сохраняем
-    if (anyOf(Q.crisis.words, c)) return { title: Q.crisis.title, text: Q.crisis.text, chance: null, note: "", label: "", keep: false };
+    if (anyOf(Q.crisis.words, c)) return { title: Q.crisis.title, text: Q.crisis.text, chance: null, note: "", label: "", keep: false, kind: "" };
     var a = withEither ? eitherAnswer(c) : null;
     if (a) return a;
     var t = topicFor(c, "first");
@@ -359,6 +506,20 @@
     return (m && topicLines(m, c)) || t.lines || Q.calm.lines;
   }
 
+  // Какая колода карт подходит к ответу про плохое: учёба, любовь или просто «успокоить»
+  function badKind(hit, c, heal) {
+    var id = (hit.texts && hit.texts.id) || (hit.group && hit.group.id) || "";
+    if (id === "fail") return heal ? "retry" : "study";
+    if (id === "relationship" || id === "breakup") return "love";
+    if (id === "death") return heal ? "" : "calm";
+    if (hit.hint === "love") return "love";
+    if (!heal) {
+      var m = domainTopic(c);
+      if (m && m.id === "study") return "study";
+    }
+    return heal ? "heal" : "calm";
+  }
+
   // Спросила про плохое в будущем: «Не сломаешь», «Больно не будет», «Не стоит»
   function calmAnswer(hit, c) {
     var g = hit.group || {}, t = hit.texts || {};
@@ -374,8 +535,9 @@
       title: title,
       text: pick(linesFor(t, c, hit.hint), c.r),
       chance: 100,
-      label: "Уверенность звёзд",
-      note: g.adviceOnly ? "Но решать всё равно тебе ❤️" : pick(Q.sureNotes, c.r)
+      label: "Уверенность карт",
+      note: g.adviceOnly ? "Но решать всё равно тебе ❤️" : pick(Q.sureNotes, c.r),
+      kind: badKind(hit, c, false)
     };
   }
 
@@ -385,12 +547,14 @@
     var sad = topicById("sad");
     if (!t.healLines) return topicAnswer(sad, c);
     var text = pick(t.healLines, c.r);
+    var grief = t.id === "death"; // горе: без шкалы и без карты, только поддержка
     return {
       title: pick(t.healTitles, c.r),
       text: text,
-      chance: 100,
-      label: "Шанс, что всё наладится",
-      note: text.indexOf("MikleT") >= 0 ? "" : pick(sad.notes, c.r)
+      chance: grief ? null : 100,
+      label: grief ? "" : "Шанс, что всё наладится",
+      note: grief || text.indexOf("MikleT") >= 0 ? "" : pick(sad.notes, c.r),
+      kind: badKind(hit, c, true)
     };
   }
 
@@ -407,8 +571,9 @@
         title: g.title,
         text: pick(m ? topicLines(m, c) : Q.yes.sureLines, c.r),
         chance: chance,
-        label: "Уверенность звёзд",
-        note: love ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance))
+        label: "Уверенность карт",
+        note: love ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance)),
+        kind: love ? "love" : m ? m.id : "general"
       };
     }
     return null;
@@ -417,35 +582,36 @@
   // «Когда…», «Сколько…», «Почему…», «Кто…»
   function formAnswer(c) {
     var F = Q.forms;
-    if (c.form === "when") return anyOf("newYear", c) ? newYearAnswer(c, true) : simpleAnswer(F.when, c);
+    if (c.form === "when") return anyOf("newYear", c) ? newYearAnswer(c, true) : simpleAnswer(F.when, c, "when");
     if (c.form === "howmany") {
       if (anyOf("newYear", c)) return newYearAnswer(c, false);
       if (anyOf(["=стоит", "=стоят", "=стоить"], c)) return null; // про цену — ответит тема money
-      if (anyOf(F.howmanyStudy.words, c)) return simpleAnswer(F.howmanyStudy, c);
+      if (anyOf(F.howmanyStudy.words, c)) return simpleAnswer(F.howmanyStudy, c, "study");
       var generous = anyOf(Q.positive, c) && !anyOf(F.howmanyGood.unless, c);
-      return simpleAnswer(generous ? F.howmanyGood : F.howmany, c);
+      return simpleAnswer(generous ? F.howmanyGood : F.howmany, c, "general");
     }
-    if (c.form === "why") return simpleAnswer(anyOf(F.whyBest.words, c) ? F.whyBest : F.why, c);
+    if (c.form === "why") return anyOf(F.whyBest.words, c) ? simpleAnswer(F.whyBest, c, "compliment") : simpleAnswer(F.why, c, "general");
     if (c.form === "who") {
-      if (anyOf("love", c)) return simpleAnswer(F.whoLove, c);
-      if (anyOf("win", c)) return simpleAnswer(F.whoWin, c);
+      if (anyOf("love", c)) return simpleAnswer(F.whoLove, c, "love");
+      if (anyOf("win", c)) return simpleAnswer(F.whoWin, c, "win");
     }
     return null;
   }
-  function simpleAnswer(b, c) {
+  function simpleAnswer(b, c, kind) {
     var chance = b.sure ? 100 : 86 + Math.floor(c.r() * 14);
     return {
       title: pick(b.titles, c.r),
       text: pick(b.lines, c.r),
       chance: chance,
-      label: "Уверенность звёзд",
-      note: b.sure ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance))
+      label: "Уверенность карт",
+      note: b.sure ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance)),
+      kind: kind
     };
   }
   function newYearAnswer(c, when) {
     var m = c.d.getMonth(), day = c.d.getDate();
     var title = m === 11 && day === 31 ? "Уже сегодня ночью" : (when ? "Через " : "") + daysWord(daysToNewYear(c.d));
-    return { title: title, text: pick(Q.forms.newYear.lines, c.r), chance: 100, label: "Уверенность звёзд", note: "Звёзды считали по календарю." };
+    return { title: title, text: pick(Q.forms.newYear.lines, c.r), chance: 100, label: "Уверенность карт", note: "Карты сверились с календарём.", kind: "newYear" };
   }
 
   // «Пицца или суши?», «Надеть платье или джинсы?», «Сдам или завалю?»
@@ -487,7 +653,7 @@
     if (shown.length === 2 && L.length === 1 && R.length > 1 && PREPS.indexOf(normalize(R[1])) >= 0) shown[1] = R[0];
     for (var j = 0; j < shown.length; j++) if (!normalize(shown[j]) || shown[j].split(" ").length > 6) return null;
 
-    // Варианты с плохим («завалю»), с «не» или с кофе звёзды не выбирают
+    // Варианты с плохим («завалю»), с «не» или с кофе карты не выбирают
     var ok = [];
     for (var k = 0; k < raw.length; k++) {
       var oc = context(raw[k], c.d);
@@ -504,10 +670,10 @@
     var n = ok[Math.floor(c.r() * ok.length)];
     var o = tidyOption(shown[n], shown);
     var titles = Q.either.titles.filter(function (x) { return !anyOf("them", c) || x.indexOf("Выбирай") < 0; });
-    var title = o.length <= 26 ? pick(titles, c.r).replace("{o}", o) : "Звёзды за " + ORD[n] + " вариант";
+    var title = o.length <= 26 ? pick(titles, c.r).replace("{o}", o) : "Карты за " + ORD[n] + " вариант";
     if (o === "ты") title = "Ты, конечно";
     var chance = 86 + Math.floor(c.r() * 14);
-    return { title: title, text: pick(Q.either.lines, c.r), chance: chance, label: "Уверенность звёзд", note: pick(Q.notes, c.r).replace("{r}", String(100 - chance)) };
+    return { title: title, text: pick(Q.either.lines, c.r), chance: chance, label: "Уверенность карт", note: pick(Q.notes, c.r).replace("{r}", String(100 - chance)), kind: "choice" };
   }
   // «мой парень» → «твой парень», «Пицца» → «пицца», если она пишет с маленькой
   function tidyOption(o, all) {
@@ -558,27 +724,28 @@
       if (many) title = title.replace("пройдёт", "пройдут");
     }
     var text = pick(lines, r);
-    if (t.noMeter) return { title: title, text: text, chance: null, note: "", label: "", keep: false };
+    if (t.noMeter) return { title: title, text: text, chance: null, note: "", label: "", keep: false, kind: "" };
     var chance = t.chance || (t.sure ? 100 : 86 + Math.floor(r() * 14));
     var note = pick(t.notes || (t.sure ? Q.sureNotes : Q.notes), r).replace("{r}", String(100 - chance));
-    return { title: title, text: text, chance: chance, note: note, label: t.label || "Шанс на успех" };
+    return { title: title, text: text, chance: chance, note: note, label: t.label || "Шанс на успех", kind: t.id };
   }
 
   function meetAnswer(c) {
     var m = c.d.getMonth(), day = c.d.getDate();
     if (m === 11) {
       var text = day === 31
-        ? "Уже совсем скоро. Звёзды держат кулачки."
-        : "Звёзды уже отметили в календаре. До Нового года " + daysWord(daysToNewYear(c.d)) + ".";
-      return { title: "На Новый год", text: text, chance: 100, note: "Тут звёзды уверены на все сто.", label: "Шанс, что звёзды правы" };
+        ? "Уже совсем скоро. Утка держит кулачки."
+        : "Карты уже показали дату. До Нового года " + daysWord(daysToNewYear(c.d)) + ".";
+      return { title: "На Новый год", text: text, chance: 100, note: "Тут карты уверены на все сто.", label: "Шанс, что карты правы", kind: "meet" };
     }
     var chance = 95 + Math.floor(c.r() * 5);
     return {
       title: "Это к MikleT",
-      text: "Звёзды тут передают слово ему. Спроси лично, он точно знает 🤓",
+      text: "Карты тут передают слово ему. Спроси лично, он точно знает 🤓",
       chance: chance,
       note: "",
-      label: "Уверенность звёзд"
+      label: "Уверенность карт",
+      kind: "meet"
     };
   }
 
@@ -611,7 +778,8 @@
       var q = document.createElement("span");
       q.textContent = a.q;
       var s = document.createElement("small");
-      s.textContent = a.title + (typeof a.chance === "number" ? " · " + a.chance + "%" : "");
+      var card = a.card && DECK[a.card];
+      s.textContent = (card ? card.name + " · " : "") + a.title + (typeof a.chance === "number" ? " · " + a.chance + "%" : "");
       b.appendChild(q);
       b.appendChild(s);
       b.addEventListener("click", function () {
@@ -662,6 +830,14 @@
   function showAnswer(a, fromHistory) {
     current = a;
     $("a-q").textContent = "«" + a.q + "»";
+    var card = a.card && DECK[a.card];
+    $("a-drawn").hidden = !card;
+    var mini = $("a-card");
+    mini.textContent = "";
+    if (card) {
+      mini.appendChild(cardFace(card));
+      $("a-card-name").textContent = card.name;
+    }
     $("a-title").textContent = a.title;
     $("a-text").textContent = a.text;
     // У бережных ответов шкалы нет
@@ -690,7 +866,9 @@
   function share() {
     if (!current) return;
     var title = current.title + (/[.!?…]$/.test(current.title) ? " " : ". ");
-    var text = "Спросила у звёзд: «" + current.q + "»\n" +
+    var card = current.card && DECK[current.card];
+    var text = "Спросила у карт: «" + current.q + "»\n" +
+      (card ? "Выпала карта: " + card.name + "\n" : "") +
       "Ответ: " + title + current.text +
       (typeof current.chance === "number" ? "\n" + (current.label || "Шанс на успех") + ": " + current.chance + "%" : "");
     var url = "https://t.me/share/url?url=" + encodeURIComponent(APP_LINK) + "&text=" + encodeURIComponent(text);
@@ -741,6 +919,8 @@
   function setHello(name) {
     name = (name || "").trim().slice(0, 24);
     $("hello").textContent = name ? "Привет, " + name + "!" : "Привет!";
+    who = name ? nameForms(name) : T.fallbackName;
+    renderReading();
   }
 
   function initTelegram() {
@@ -806,6 +986,7 @@
     $("q").addEventListener("focus", function () { document.body.classList.add("typing"); });
     $("q").addEventListener("blur", function () { document.body.classList.remove("typing"); });
     $("share").addEventListener("click", share);
+    $("tarot").addEventListener("click", openCard);
 
     var clearTimer = null;
     $("clear").addEventListener("click", function () {
@@ -848,5 +1029,5 @@
   init();
 
   // Для проверки текстов в консоли браузера
-  window.__goroskop = { horoscopeFor: horoscopeFor, answerFor: answerFor };
+  window.__goroskop = { readingFor: readingFor, answerFor: answerFor, nameForms: nameForms, fill: fill, deck: DECK };
 })();

@@ -99,19 +99,6 @@ h1, h2, h3, p { margin: 0; }
 }
 .sticker[hidden] { display: none; }
 
-.main-card { display: flex; flex-direction: column; gap: 6px; }
-.main-card h2 { font-size: 26px; line-height: 1; }
-.big { font-size: 16px; line-height: 1.45; text-wrap: pretty; }
-
-.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.small { display: flex; flex-direction: column; gap: 5px; padding: 12px; border-radius: 16px; }
-.small p { font-size: 13.5px; line-height: 1.42; }
-.label { display: flex; align-items: center; gap: 6px; font-size: 24px; line-height: 1; }
-.label svg { flex: none; }
-
-.meter { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.meter b { font-size: 18px; font-weight: 900; }
-.energy-note { font-size: 13px; line-height: 1.35; font-weight: 700; color: var(--muted); }
 .meter-bar {
   flex: 1;
   height: 16px;
@@ -123,32 +110,138 @@ h1, h2, h3, p { margin: 0; }
 .meter-bar span { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--yellow); transition: width .6s ease; }
 .meter-bar.red span { background: var(--red); }
 
-.strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  padding: 10px 12px;
-  border: 2px dashed var(--ink);
-  border-radius: 14px;
+/* ===== Карты таро ===== */
+.tc {
+  position: relative;
+  width: 150px;
+  height: 250px;
+  font-size: 15px; /* = 1/10 ширины карты, всё внутри в em */
+  flex: none;
 }
-.strip div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.strip span { font-size: 11px; font-weight: 800; color: var(--muted); }
-.strip b { font-size: 14px; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
-.strip .color { display: flex; align-items: center; gap: 6px; }
-.strip .color span { font-size: 14px; color: var(--ink); }
-.swatch { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--ink); }
-
-.bubble {
+.tc-face, .tc-back {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  border: 2px solid var(--ink);
+  border-radius: 0.9em;
+  overflow: hidden;
+}
+.tc-face {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px 16px 14px;
-  border-radius: 18px 18px 18px 4px;
-  background: var(--ink);
-  color: var(--paper);
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.95em 0.7em 0.85em;
+  background: var(--card);
 }
-.bubble h2 { font-size: 23px; line-height: 1.1; }
-.bubble p { font-size: 15px; line-height: 1.4; font-weight: 700; }
+.tc-face::before {
+  content: "";
+  position: absolute;
+  top: 0.38em; right: 0.38em; bottom: 0.38em; left: 0.38em;
+  border: 1.5px solid var(--ink);
+  border-radius: 0.6em;
+  pointer-events: none;
+}
+.tc-top { font: 700 1.35em/1 Caveat, cursive; color: var(--ink-2); letter-spacing: .02em; }
+.tc-art { display: block; width: 7.8em; height: 7.8em; overflow: visible; }
+.tc-halo { fill: #FCEBB8; stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 2 4; }
+.tc-name {
+  min-height: 2.1em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font: 700 1.45em/1 Caveat, cursive;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.tc-back {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  background:
+    radial-gradient(circle, rgba(251, 244, 230, .55) 0.09em, transparent 0.12em) 0 0 / 0.8em 0.8em,
+    var(--red);
+}
+.tc-back::before {
+  content: "";
+  position: absolute;
+  top: 0.45em; right: 0.45em; bottom: 0.45em; left: 0.45em;
+  border: 1.5px dashed rgba(251, 244, 230, .9);
+  border-radius: 0.6em;
+}
+.tc-medal { width: 6.2em; height: 6.2em; }
+.tc-back span { font: 700 1.7em/1 Caveat, cursive; color: var(--paper); }
+
+/* Колода: карта дня переворачивается по нажатию */
+.deck { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 6px; }
+.tarot {
+  position: relative;
+  display: block;
+  width: 156px;
+  height: 260px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 15.6px;
+  perspective: 1100px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.tarot:disabled { cursor: default; opacity: 1; }
+.tarot:focus-visible { outline: 3px solid var(--red); outline-offset: 6px; border-radius: 1em; }
+/* Стопка карт под верхней, пока колода закрыта */
+.tarot::before, .tarot::after {
+  content: "";
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  border: 2px solid var(--ink);
+  border-radius: 0.9em;
+  background: var(--red);
+  transition: opacity .35s ease, transform .35s ease;
+}
+.tarot::before { transform: rotate(-6deg) translate(-8px, 3px); }
+.tarot::after { transform: rotate(5deg) translate(8px, 5px); background: #C21F35; }
+.tarot.open::before, .tarot.open::after { opacity: 0; transform: none; }
+.tarot-inner {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 1;
+  display: block;
+  transform-style: preserve-3d;
+  transition: transform .75s cubic-bezier(.3, .75, .3, 1);
+}
+.tarot.open .tarot-inner { transform: rotateY(180deg); }
+.tarot-side {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  display: block;
+  border-radius: 0.9em;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.tarot-back { box-shadow: 4px 4px 0 var(--ink); }
+.tarot-front { transform: rotateY(180deg); box-shadow: 4px 4px 0 var(--ink); }
+.tarot:not(.open) { animation: float 2.8s ease-in-out infinite; }
+@keyframes float { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-5px) rotate(-1deg); } }
+.tarot.instant .tarot-inner, .tarot.instant::before, .tarot.instant::after { transition: none; }
+.deck-hint { max-width: 300px; font-size: 22px; line-height: 1.1; color: var(--ink-2); text-align: center; text-wrap: balance; }
+.deck-hint[hidden], .card-keys[hidden] { display: none; }
+.card-keys { font-size: 22px; line-height: 1.1; color: var(--ink-2); text-align: center; text-wrap: balance; }
+
+/* Расклад как в примере: заголовок, дата, карта дня, вывод */
+.reading { display: flex; flex-direction: column; gap: 10px; padding: 18px 16px 20px; }
+.reading[hidden] { display: none; }
+.reading.appear { animation: rise .5s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.reading h2 { font-size: 30px; line-height: 1.02; overflow-wrap: anywhere; }
+.r-date { font-size: 13px; font-weight: 800; color: var(--muted); }
+.r-line { width: 100%; height: 0; margin: 4px 0; border: none; border-top: 2px dashed rgba(43, 36, 32, .35); }
+.r-head { font-size: 26px; line-height: 1.05; color: var(--red); }
+.r-text { font-size: 15.5px; line-height: 1.5; text-wrap: pretty; }
 
 /* ===== Спросить ===== */
 .ask-head { display: flex; flex-direction: column; gap: 8px; }
@@ -227,6 +320,17 @@ h1, h2, h3, p { margin: 0; }
   background: var(--card);
   transform: rotate(0.6deg);
 }
+.drawn { display: flex; align-items: center; gap: 12px; margin: 2px 0 2px; }
+.drawn[hidden] { display: none; }
+.tc-mini { width: 54px; height: 90px; font-size: 5.4px; }
+.tc-mini .tc-face, .tc-mini .tc-back { border-width: 1.5px; border-radius: 7px; box-shadow: 2px 2px 0 var(--ink); overflow: visible; }
+.tc-mini .tc-face { justify-content: center; padding: 0; }
+.tc-mini .tc-face::before { top: 3px; right: 3px; bottom: 3px; left: 3px; border-width: 1px; border-radius: 4px; }
+.tc-mini .tc-top, .tc-mini .tc-name { display: none; }
+.tc-mini .tc-art { width: 44px; height: 44px; }
+.drawn-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.drawn-text small { font-size: 12.5px; font-weight: 800; color: var(--muted); }
+.drawn-text b { font-size: 27px; line-height: 1; overflow-wrap: anywhere; }
 .answer-q { font-size: 13px; font-weight: 700; font-style: italic; color: var(--muted); overflow-wrap: anywhere; }
 .answer-card h2 { font-size: 34px; line-height: 1; }
 .answer-text { font-size: 15px; line-height: 1.45; font-weight: 700; text-wrap: pretty; }
@@ -321,6 +425,6 @@ h1, h2, h3, p { margin: 0; }
 body.typing .tabs { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .wobble, .shake, .answer.pop .answer-card { animation: none; }
-  .meter-bar span { transition: none; }
+  .wobble, .shake, .answer.pop .answer-card, .tarot:not(.open), .reading.appear { animation: none; }
+  .meter-bar span, .tarot-inner, .tarot::before, .tarot::after { transition: none; }
 }
