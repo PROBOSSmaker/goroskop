@@ -4,7 +4,7 @@
   // Всё считается прямо в телефоне. Вопросы и ответы хранятся только в localStorage
   // этого устройства и никуда не отправляются.
   var D = window.GOROSKOP_DATA;
-  var APP_LINK = "https://t.me/adm52_bot";
+  var APP_LINK = "https://t.me/raskladotmiklebot?startapp";
   var STORE_KEY = "goroskop.history.v1";
   var HISTORY_MAX = 20;
   var tg = null;
