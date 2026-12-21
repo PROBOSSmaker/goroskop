@@ -70,8 +70,10 @@
 
   // ---------- расклад «Карта дня» ----------
   var T = D.tarot;
+  // Карта дня тянется из всей колоды (taro.js), тексты дня лежат в поле day у каждой карты
+  var DAY_CARDS = window.GOROSKOP_TARO.cards;
   var DECK = {};
-  T.cards.forEach(function (c) { DECK[c.id] = c; });
+  DAY_CARDS.forEach(function (c) { DECK[c.id] = c; });
   var OPEN_KEY = "rasklad.opened"; // в какой день карта уже открыта (только в этом телефоне)
   var who = T.fallbackName;        // имя для расклада: берётся из Телеграма
   var today = null;                // расклад, который сейчас на экране
@@ -112,17 +114,17 @@
     var set = (T.custom && T.custom[iso]) || (T.special && T.special[iso.slice(5)]) || null;
     var card = set && set.card && DECK[set.card];
     if (!card) {
-      card = pickDay(T.cards, "tarot", n);
-      // За неделю до особого дня и неделю после его карта не выпадает, чтобы не повторяться
-      for (var k = -7; k <= 7; k++) {
+      card = pickDay(DAY_CARDS, "tarot", n);
+      // За 10 дней до особого дня и 10 дней после его карта не выпадает, чтобы не повторяться
+      for (var k = -10; k <= 10; k++) {
         if (k && specialCard(new Date(d.getFullYear(), d.getMonth(), d.getDate() + k)) === card.id) {
-          card = pickDay(T.cards, "tarot-alt", n);
+          card = pickDay(DAY_CARDS, "tarot-alt", n);
           break;
         }
       }
     }
-    var src = set && set.p1 ? set : card;
-    return { card: card, p1: src.p1, p2: src.p2, sum: src.sum, iso: iso, d: d };
+    var src = set && set.p1 ? set : card.day;
+    return { card: card, keys: src.keys || card.day.keys, p1: src.p1, p2: src.p2, sum: src.sum, iso: iso, d: d };
   }
 
   function countdownText(d) {
@@ -249,7 +251,7 @@
       piles[i].appendChild(cardBack());
       piles[i].style.transform = PILE_REST[i];
     }
-    $("card-keys").textContent = today.card.keys || "";
+    $("card-keys").textContent = today.keys || "";
     renderReading();
     showCard(loadOpened() === today.iso, false);
     renderedDay = today.iso;
