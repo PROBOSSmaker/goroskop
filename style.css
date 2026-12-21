@@ -99,17 +99,6 @@ h1, h2, h3, p { margin: 0; }
 }
 .sticker[hidden] { display: none; }
 
-.meter-bar {
-  flex: 1;
-  height: 16px;
-  border: 2px solid var(--ink);
-  border-radius: 6px;
-  padding: 2px;
-  background: var(--card);
-}
-.meter-bar span { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--yellow); transition: width .6s ease; }
-.meter-bar.red span { background: var(--red); }
-
 /* ===== Карты таро ===== */
 .tc {
   position: relative;
@@ -341,10 +330,7 @@ h1, h2, h3, p { margin: 0; }
 .a-sum[hidden] { display: none; }
 .a-sum-head { font-size: 25px; line-height: 1.05; color: var(--red); }
 .a-sum-text { font-size: 15px; line-height: 1.5; text-wrap: pretty; }
-.chance { display: flex; align-items: center; gap: 10px; }
-.chance[hidden], .note[hidden] { display: none; }
-.chance > span { font-size: 13px; font-weight: 800; color: var(--muted); max-width: 46%; line-height: 1.2; }
-.chance b { font-size: 18px; font-weight: 900; }
+.note[hidden] { display: none; }
 .note { font-size: 12.5px; line-height: 1.4; font-weight: 700; color: var(--muted); }
 .note:empty { display: none; }
 .tail {
@@ -433,5 +419,5 @@ body.typing .tabs { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .wobble, .shake, .answer.pop .answer-card, .tarot:not(.open), .reading.appear { animation: none; }
-  .meter-bar span, .tarot-inner, .tarot::before, .tarot::after { transition: none; }
+  .tarot-inner, .tarot::before, .tarot::after { transition: none; }
 }

@@ -448,7 +448,7 @@
   function analyze(q, d, withEither) {
     var c = context(q, d);
     // Тяжёлые мысли: только забота, и в историю такое не сохраняем
-    if (anyOf(Q.crisis.words, c)) return { title: Q.crisis.title, text: Q.crisis.text, chance: null, note: "", label: "", keep: false, kind: "" };
+    if (anyOf(Q.crisis.words, c)) return { title: Q.crisis.title, text: Q.crisis.text, keep: false, kind: "" };
     var a = withEither ? eitherAnswer(c) : null;
     if (a) return a;
     var t = topicFor(c, "first");
@@ -592,9 +592,7 @@
     return {
       title: title,
       text: lineFor(linesFor(t, c, hit.hint), c.r, title),
-      chance: 100,
-      label: "Уверенность карт",
-      note: g.adviceOnly ? "Но решать всё равно тебе ❤️" : pick(Q.sureNotes, c.r),
+      note: g.adviceOnly ? "Но решать всё равно тебе ❤️" : "",
       kind: k[0],
       more: k[1] || k[0]
     };
@@ -606,13 +604,11 @@
     var sad = topicById("sad");
     if (!t.healLines) return topicAnswer(sad, c);
     var title = pick(t.healTitles, c.r), text = lineFor(t.healLines, c.r, title);
-    var grief = t.id === "death"; // горе: без шкалы и без карты, только поддержка
+    var grief = t.id === "death"; // горе: без карты, только поддержка
     var k = badKind(hit, c, true);
     return {
       title: title,
       text: text,
-      chance: grief ? null : 100,
-      label: grief ? "" : "Шанс, что всё наладится",
       note: grief || text.indexOf("MikleT") >= 0 ? "" : pick(sad.notes, c.r),
       kind: k[0],
       more: k[1] || k[0]
@@ -630,13 +626,9 @@
       var m = love || people ? (love ? topicById("love") : null) : domainTopic(c);
       var health = !love && anyOf("recover", c), can = !love && anyOf("can", c);
       if (health) m = null; // «Поправлюсь ли к Новому году?» — про здоровье, а не про праздник
-      var chance = love ? 100 : 86 + Math.floor(c.r() * 14);
       return {
         title: g.title,
         text: lineFor(m ? topicLines(m, c) : Q.yes.sureLines, c.r, g.title),
-        chance: chance,
-        label: "Уверенность карт",
-        note: love ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance)),
         kind: love ? "love" : people ? "people" : m ? m.id : health ? "heal" : can ? "can" : "general",
         more: love ? "love" : people ? "people" : m ? studyMore(m.id, c) : health ? "recover" : can ? "can" : "general"
       };
@@ -675,14 +667,10 @@
     return null;
   }
   function simpleAnswer(b, c, kind, more) {
-    var title = pick(b.titles, c.r), text = lineFor(b.lines, c.r, title);
-    var chance = b.sure ? 100 : 86 + Math.floor(c.r() * 14);
+    var title = pick(b.titles, c.r);
     return {
       title: title,
-      text: text,
-      chance: chance,
-      label: "Уверенность карт",
-      note: b.sure ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance)),
+      text: lineFor(b.lines, c.r, title),
       kind: kind,
       more: more || kind
     };
@@ -690,7 +678,7 @@
   function newYearAnswer(c, when) {
     var m = c.d.getMonth(), day = c.d.getDate();
     var title = m === 11 && day === 31 ? "Уже сегодня ночью" : (when ? "Через " : "") + daysWord(daysToNewYear(c.d));
-    return { title: title, text: lineFor(Q.forms.newYear.lines, c.r, title), chance: 100, label: "Уверенность карт", note: "Карты сверились с календарём.", kind: "newYear" };
+    return { title: title, text: lineFor(Q.forms.newYear.lines, c.r, title), kind: "newYear" };
   }
 
   // «Пицца или суши?», «Надеть платье или джинсы?», «Сдам или завалю?»
@@ -752,8 +740,7 @@
     var title = o.length <= 26 ? pick(titles, c.r).replace("{o}", o) : "Карты за " + ORD[n] + " вариант";
     var me = o === "ты"; // «Кто красивее, я или она?» — ты, конечно
     if (me) title = "Ты, конечно";
-    var chance = 86 + Math.floor(c.r() * 14);
-    return { title: title, text: lineFor(me ? Q.forms.whoWin.lines : Q.either.lines, c.r, title), chance: chance, label: "Уверенность карт", note: pick(Q.notes, c.r).replace("{r}", String(100 - chance)), kind: me ? "win" : "choice", more: me ? "win" : anyOf("them", c) ? "eitherThem" : "either" };
+    return { title: title, text: lineFor(me ? Q.forms.whoWin.lines : Q.either.lines, c.r, title), kind: me ? "win" : "choice", more: me ? "win" : anyOf("them", c) ? "eitherThem" : "either" };
   }
   // «мой парень» → «твой парень», «Пицца» → «пицца», если она пишет с маленькой
   function tidyOption(o, all) {
@@ -804,10 +791,9 @@
       if (many) title = title.replace("пройдёт", "пройдут");
     }
     var text = lineFor(lines, r, title);
-    if (t.noMeter) return { title: title, text: text, chance: null, note: "", label: "", keep: false, kind: "" };
-    var chance = t.chance || (t.sure ? 100 : 86 + Math.floor(r() * 14));
-    var note = pick(t.notes || (t.sure ? Q.sureNotes : Q.notes), r).replace("{r}", String(100 - chance));
-    return { title: title, text: text, chance: chance, note: note, label: t.label || "Шанс на успех", kind: t.id, more: more };
+    // «Привет», «спасибо»: без карты и не в историю
+    if (t.noCard) return { title: title, text: text, keep: false, kind: "" };
+    return { title: title, text: text, note: t.notes ? pick(t.notes, r) : "", kind: t.id, more: more };
   }
 
   function meetAnswer(c) {
@@ -816,17 +802,9 @@
       var text = day === 31
         ? "Уже совсем скоро. Утка держит кулачки."
         : "Карты уже показали дату. До Нового года " + daysWord(daysToNewYear(c.d)) + ".";
-      return { title: "На Новый год", text: text, chance: 100, note: "Тут карты уверены на все сто.", label: "Шанс, что карты правы", kind: "meet" };
+      return { title: "На Новый год", text: text, kind: "meet" };
     }
-    var chance = 95 + Math.floor(c.r() * 5);
-    return {
-      title: "Это к MikleT",
-      text: "Карты тут передают слово ему. Спроси лично, он точно знает 🤓",
-      chance: chance,
-      note: "",
-      label: "Уверенность карт",
-      kind: "meet"
-    };
+    return { title: "Это к MikleT", text: "Карты тут передают слово ему. Спроси лично, он точно знает 🤓", kind: "meet" };
   }
 
   // ---------- история (только в этом телефоне) ----------
@@ -859,7 +837,7 @@
       q.textContent = a.q;
       var s = document.createElement("small");
       var card = a.card && DECK[a.card];
-      s.textContent = (card ? card.name + " · " : "") + a.title + (typeof a.chance === "number" ? " · " + a.chance + "%" : "");
+      s.textContent = (card ? card.name + " · " : "") + a.title;
       b.appendChild(q);
       b.appendChild(s);
       b.addEventListener("click", function () {
@@ -926,26 +904,15 @@
     $("a-text").textContent = a.text;
     $("a-sum").textContent = a.sum || "";
     $("a-sum-box").hidden = !a.sum;
-    // У бережных ответов шкалы нет
-    var hasChance = typeof a.chance === "number";
-    $("a-chance-row").hidden = !hasChance;
-    $("a-label").textContent = a.label || "Шанс на успех";
-    $("a-chance").textContent = hasChance ? a.chance + "%" : "";
-    $("a-meter").setAttribute("aria-valuenow", hasChance ? a.chance : 0);
-    $("a-meter").setAttribute("aria-label", a.label || "Шанс на успех");
-    $("a-note").textContent = a.note || "";
-    $("a-note").hidden = !a.note;
+    // Заметка вроде «Напиши MikleT»; у старых ответов из истории она была про шкалу шанса, её не показываем
+    var note = typeof a.chance === "number" ? "" : a.note || "";
+    $("a-note").textContent = note;
+    $("a-note").hidden = !note;
     var box = $("answer");
     box.hidden = false;
     box.classList.remove("pop");
     void box.offsetWidth;
     box.classList.add("pop");
-    $("a-bar").style.width = "0";
-    if (hasChance) {
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () { $("a-bar").style.width = a.chance + "%"; });
-      });
-    }
     box.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: fromHistory ? "start" : "nearest" });
   }
 
@@ -956,8 +923,7 @@
     var text = "Спросила у карт: «" + current.q + "»\n" +
       (card ? "Выпала карта: " + card.name + "\n" : "") +
       "Ответ: " + title + current.text +
-      (current.sum ? "\nВывод: " + current.sum : "") +
-      (typeof current.chance === "number" ? "\n" + (current.label || "Шанс на успех") + ": " + current.chance + "%" : "");
+      (current.sum ? "\nВывод: " + current.sum : "");
     var url = "https://t.me/share/url?url=" + encodeURIComponent(APP_LINK) + "&text=" + encodeURIComponent(text);
     haptic("light");
     if (tg && tg.openTelegramLink) {
