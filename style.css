@@ -333,7 +333,14 @@ h1, h2, h3, p { margin: 0; }
 .drawn-text b { font-size: 27px; line-height: 1; overflow-wrap: anywhere; }
 .answer-q { font-size: 13px; font-weight: 700; font-style: italic; color: var(--muted); overflow-wrap: anywhere; }
 .answer-card h2 { font-size: 34px; line-height: 1; }
-.answer-text { font-size: 15px; line-height: 1.45; font-weight: 700; text-wrap: pretty; }
+.answer-text { font-size: 15px; line-height: 1.5; font-weight: 700; text-wrap: pretty; }
+.a-cardtext { font-size: 14.5px; line-height: 1.5; text-wrap: pretty; }
+.a-cardtext[hidden] { display: none; }
+.answer-card .r-line { margin: 2px 0; }
+.a-sum { display: flex; flex-direction: column; gap: 7px; }
+.a-sum[hidden] { display: none; }
+.a-sum-head { font-size: 25px; line-height: 1.05; color: var(--red); }
+.a-sum-text { font-size: 15px; line-height: 1.5; text-wrap: pretty; }
 .chance { display: flex; align-items: center; gap: 10px; }
 .chance[hidden], .note[hidden] { display: none; }
 .chance > span { font-size: 13px; font-weight: 800; color: var(--muted); max-width: 46%; line-height: 1.2; }

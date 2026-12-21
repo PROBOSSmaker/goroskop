@@ -389,14 +389,61 @@
 
   function answerFor(q, d) {
     var a = analyze(q, d, true);
+    var kind = a.kind, key = a.more || a.kind;
+    delete a.kind;
+    delete a.more;
     a.q = q;
     a.day = isoDate(d);
-    // К ответу выпадает карта под тему вопроса (на «привет» и тяжёлые мысли — без карты)
-    var pool = a.kind ? (T.answerCards[a.kind] || T.answerCards.general) : null;
-    if (pool) a.card = pick(pool, rng(hash("card|" + normalize(q) + "|" + a.day)));
-    delete a.kind;
+    // На «привет», тяжёлые мысли и горе — без карты и без расклада, только сам ответ
+    if (!kind) return a;
+    // К ответу выпадает карта под тему вопроса
+    var pool = T.answerCards[kind] || T.answerCards.general;
+    a.card = pick(pool, rng(hash("card|" + normalize(q) + "|" + a.day)));
+    // Подробности как в маленьком раскладе: что значит карта, ещё фраза к ответу и вывод
+    var M = Q.more[key] || Q.more.general;
+    var r = rng(hash("more|" + normalize(q) + "|" + a.day));
+    var meaning = cardMeaning(DECK[a.card]);
+    var used = stems(a.title + " " + a.text + " " + (a.note || "") + " " + meaning);
+    a.cardText = meaning + " " + fresh(M.card || Q.more.general.card, r, used);
+    var extra = fresh(M.lines, r, used);
+    if (extra) a.text += " " + extra;
+    a.sum = fresh(M.advice, r, used);
     return a;
   }
+
+  // Первая фраза описания карты: «Сила — карта внутренней мощи…»
+  function cardMeaning(card) {
+    var p = card.p1 || "", i = p.indexOf(". ");
+    return i > 0 ? p.slice(0, i + 1) : p;
+  }
+  // Основы слов, чтобы не повторяться: «наладится» и «наладится», «удача» и «удачи»
+  var STOP = ["карт", "буде", "буду", "тебе", "тебя", "твой", "твоя", "твое", "твои", "очен", "сего", "толь", "може", "чтоб", "когд", "всег", "пото", "этот", "этог", "этой", "этом", "этим", "этих", "прос", "сейч", "здес", "свой", "свое", "своя", "свои", "кажд", "сама", "само", "самы", "сами", "того", "лишь", "тоже", "чем-", "что-", "если", "даже", "знач"];
+  function stems(text) {
+    var out = {}, m = String(text).toLowerCase().replace(/ё/g, "е").match(/[a-zа-я-]{5,}|🤓|❤️/g) || [];
+    for (var i = 0; i < m.length; i++) {
+      var w = m[i], st = w.length > 5 ? w.slice(0, 5) : w.length === 5 ? w.slice(0, 4) : w;
+      var stop = false;
+      for (var k = 0; k < STOP.length && !stop; k++) stop = st.indexOf(STOP[k]) === 0;
+      if (!stop) out[st] = true;
+    }
+    return out;
+  }
+  // Вариант, который меньше всего повторяет уже сказанное; его слова добавляются к сказанному
+  function fresh(list, r, used) {
+    if (!list || !list.length) return "";
+    var start = Math.floor(r() * list.length), best = "", bestScore = Infinity;
+    for (var k = 0; k < list.length; k++) {
+      var s = list[(start + k) % list.length], st = stems(s), score = 0;
+      for (var w in st) if (own(st, w) && used[w]) score++;
+      if (score < bestScore) { best = s; bestScore = score; }
+      if (!score) break;
+    }
+    var add = stems(best);
+    for (var x in add) if (own(add, x)) used[x] = true;
+    return best;
+  }
+  // Строка ответа, которая не повторяет слова заголовка: «Помиритесь» → не «Вы помиритесь…»
+  function lineFor(lines, r, title) { return fresh(lines, r, stems(title)); }
 
   function analyze(q, d, withEither) {
     var c = context(q, d);
@@ -506,23 +553,34 @@
     return (m && topicLines(m, c)) || t.lines || Q.calm.lines;
   }
 
-  // Какая колода карт подходит к ответу про плохое: учёба, любовь или просто «успокоить»
+  // Какая колода карт подходит к ответу про плохое и какие к нему подробности:
+  // учёба, любовь или просто «успокоить» / «утешить». [колода, подробности]
   function badKind(hit, c, heal) {
     var id = (hit.texts && hit.texts.id) || (hit.group && hit.group.id) || "";
-    if (id === "fail") return heal ? "retry" : "study";
-    if (id === "relationship" || id === "breakup") return "love";
-    if (id === "death") return heal ? "" : "calm";
-    if (hit.hint === "love") return "love";
+    var gid = (hit.group && hit.group.id) || id;
+    if (id === "fail") return heal ? ["retry"] : ["study"];
+    if (id === "relationship" || id === "breakup") {
+      if (anyOf("notLove", c)) return heal ? ["heal"] : ["calm"]; // поссорилась с мамой — без «вы классная пара»
+      return heal ? ["love", "loveHeal"] : ["love", "loveCalm"];
+    }
+    if (id === "death") return heal ? [""] : ["life"]; // горе: без карты
+    if (gid === "diet" || id === "weight") return ["compliment", "figure"];
+    if (gid === "skip" || gid === "quit") return ["advice", gid];
+    if (hit.hint === "love") return ["love"];
     if (!heal) {
       var m = domainTopic(c);
-      if (m && m.id === "study") return "study";
+      // «Будет ли экзамен сложным?» — советы к экзамену; «Опоздаю на экзамен?», «Заболею перед парой?» — просто успокоить
+      var examish = !hit.group || gid === "mistake" || gid === "generic" || gid === "worry";
+      if (m && m.id === "study") return ["study", examish && anyOf("exam", c) ? "study" : "calm"];
+      if (hit.fixed && !hit.group && anyOf("recover", c)) return ["heal", "recover"];
+      if (hit.fixed && !hit.group && anyOf("can", c)) return ["can"]; // «Я не справлюсь» — справишься
     }
-    return heal ? "heal" : "calm";
+    return heal ? ["heal"] : ["calm"];
   }
 
   // Спросила про плохое в будущем: «Не сломаешь», «Больно не будет», «Не стоит»
   function calmAnswer(hit, c) {
-    var g = hit.group || {}, t = hit.texts || {};
+    var g = hit.group || {}, t = hit.texts || {}, k = badKind(hit, c, false);
     var title;
     if (g.adviceOnly) title = pick(t.titles, c.r);
     else if (hit.verb) title = "Не " + hit.verb;
@@ -533,11 +591,12 @@
     else title = pick(t.titles || Q.calm.titles, c.r);
     return {
       title: title,
-      text: pick(linesFor(t, c, hit.hint), c.r),
+      text: lineFor(linesFor(t, c, hit.hint), c.r, title),
       chance: 100,
       label: "Уверенность карт",
       note: g.adviceOnly ? "Но решать всё равно тебе ❤️" : pick(Q.sureNotes, c.r),
-      kind: badKind(hit, c, false)
+      kind: k[0],
+      more: k[1] || k[0]
     };
   }
 
@@ -546,15 +605,17 @@
     var t = hit.texts || {};
     var sad = topicById("sad");
     if (!t.healLines) return topicAnswer(sad, c);
-    var text = pick(t.healLines, c.r);
+    var title = pick(t.healTitles, c.r), text = lineFor(t.healLines, c.r, title);
     var grief = t.id === "death"; // горе: без шкалы и без карты, только поддержка
+    var k = badKind(hit, c, true);
     return {
-      title: pick(t.healTitles, c.r),
+      title: title,
       text: text,
       chance: grief ? null : 100,
       label: grief ? "" : "Шанс, что всё наладится",
       note: grief || text.indexOf("MikleT") >= 0 ? "" : pick(sad.notes, c.r),
-      kind: badKind(hit, c, true)
+      kind: k[0],
+      more: k[1] || k[0]
     };
   }
 
@@ -564,25 +625,41 @@
     for (var i = 0; i < c.words.length; i++) {
       var g = goodFor(c.words[i]);
       if (!g) continue;
-      var love = g.hint === "love";
-      var m = love ? topicById("love") : domainTopic(c);
+      var people = g.hint === "love" && anyOf("notLove", c); // «Любит ли меня мама?» — без «он скучает»
+      var love = g.hint === "love" && !people;
+      var m = love || people ? (love ? topicById("love") : null) : domainTopic(c);
+      var health = !love && anyOf("recover", c), can = !love && anyOf("can", c);
+      if (health) m = null; // «Поправлюсь ли к Новому году?» — про здоровье, а не про праздник
       var chance = love ? 100 : 86 + Math.floor(c.r() * 14);
       return {
         title: g.title,
-        text: pick(m ? topicLines(m, c) : Q.yes.sureLines, c.r),
+        text: lineFor(m ? topicLines(m, c) : Q.yes.sureLines, c.r, g.title),
         chance: chance,
         label: "Уверенность карт",
         note: love ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance)),
-        kind: love ? "love" : m ? m.id : "general"
+        kind: love ? "love" : people ? "people" : m ? m.id : health ? "heal" : can ? "can" : "general",
+        more: love ? "love" : people ? "people" : m ? studyMore(m.id, c) : health ? "recover" : can ? "can" : "general"
       };
     }
     return null;
   }
 
+  // Подробности к теме: у пар без экзаменов, собеседования, салона и Нового года они свои
+  function studyMore(id, c) {
+    if (id === "study") return anyOf("exam", c) ? "study" : "class";
+    if (id === "event") return anyOf("trial", c) ? "trial" : anyOf("salon", c) ? "salon" : anyOf("newYear", c) ? "newYear" : "event";
+    return id;
+  }
+
   // «Когда…», «Сколько…», «Почему…», «Кто…»
   function formAnswer(c) {
     var F = Q.forms;
-    if (c.form === "when") return anyOf("newYear", c) ? newYearAnswer(c, true) : simpleAnswer(F.when, c, "when");
+    // «Скоро Новый год?» — тоже вопрос про время
+    if (c.words.length <= 5 && /^(а )?(уже )?скоро( |$)/.test(c.core) && anyOf("newYear", c)) return newYearAnswer(c, true);
+    if (c.form === "when") {
+      if (anyOf("newYear", c)) return newYearAnswer(c, true);
+      return anyOf("recover", c) ? simpleAnswer(F.when, c, "heal", "recover") : simpleAnswer(F.when, c, "when");
+    }
     if (c.form === "howmany") {
       if (anyOf("newYear", c)) return newYearAnswer(c, false);
       if (anyOf(["=стоит", "=стоят", "=стоить"], c)) return null; // про цену — ответит тема money
@@ -590,28 +667,30 @@
       var generous = anyOf(Q.positive, c) && !anyOf(F.howmanyGood.unless, c);
       return simpleAnswer(generous ? F.howmanyGood : F.howmany, c, "general");
     }
-    if (c.form === "why") return anyOf(F.whyBest.words, c) ? simpleAnswer(F.whyBest, c, "compliment") : simpleAnswer(F.why, c, "general");
+    if (c.form === "why") return anyOf(F.whyBest.words, c) ? simpleAnswer(F.whyBest, c, "compliment") : simpleAnswer(F.why, c, "general", "why");
     if (c.form === "who") {
       if (anyOf("love", c)) return simpleAnswer(F.whoLove, c, "love");
       if (anyOf("win", c)) return simpleAnswer(F.whoWin, c, "win");
     }
     return null;
   }
-  function simpleAnswer(b, c, kind) {
+  function simpleAnswer(b, c, kind, more) {
+    var title = pick(b.titles, c.r), text = lineFor(b.lines, c.r, title);
     var chance = b.sure ? 100 : 86 + Math.floor(c.r() * 14);
     return {
-      title: pick(b.titles, c.r),
-      text: pick(b.lines, c.r),
+      title: title,
+      text: text,
       chance: chance,
       label: "Уверенность карт",
       note: b.sure ? pick(Q.sureNotes, c.r) : pick(Q.notes, c.r).replace("{r}", String(100 - chance)),
-      kind: kind
+      kind: kind,
+      more: more || kind
     };
   }
   function newYearAnswer(c, when) {
     var m = c.d.getMonth(), day = c.d.getDate();
     var title = m === 11 && day === 31 ? "Уже сегодня ночью" : (when ? "Через " : "") + daysWord(daysToNewYear(c.d));
-    return { title: title, text: pick(Q.forms.newYear.lines, c.r), chance: 100, label: "Уверенность карт", note: "Карты сверились с календарём.", kind: "newYear" };
+    return { title: title, text: lineFor(Q.forms.newYear.lines, c.r, title), chance: 100, label: "Уверенность карт", note: "Карты сверились с календарём.", kind: "newYear" };
   }
 
   // «Пицца или суши?», «Надеть платье или джинсы?», «Сдам или завалю?»
@@ -671,9 +750,10 @@
     var o = tidyOption(shown[n], shown);
     var titles = Q.either.titles.filter(function (x) { return !anyOf("them", c) || x.indexOf("Выбирай") < 0; });
     var title = o.length <= 26 ? pick(titles, c.r).replace("{o}", o) : "Карты за " + ORD[n] + " вариант";
-    if (o === "ты") title = "Ты, конечно";
+    var me = o === "ты"; // «Кто красивее, я или она?» — ты, конечно
+    if (me) title = "Ты, конечно";
     var chance = 86 + Math.floor(c.r() * 14);
-    return { title: title, text: pick(Q.either.lines, c.r), chance: chance, label: "Уверенность карт", note: pick(Q.notes, c.r).replace("{r}", String(100 - chance)), kind: "choice" };
+    return { title: title, text: lineFor(me ? Q.forms.whoWin.lines : Q.either.lines, c.r, title), chance: chance, label: "Уверенность карт", note: pick(Q.notes, c.r).replace("{r}", String(100 - chance)), kind: me ? "win" : "choice", more: me ? "win" : anyOf("them", c) ? "eitherThem" : "either" };
   }
   // «мой парень» → «твой парень», «Пицца» → «пицца», если она пишет с маленькой
   function tidyOption(o, all) {
@@ -702,17 +782,17 @@
         if (own(t.nounTitles, k) && matches(k, c.qn, c.words)) { fixed = t.nounTitles[k]; break; }
       }
     }
-    var pool = t.titles, lines = topicLines(t, c);
+    var pool = t.titles, lines = topicLines(t, c), more = studyMore(t.id, c);
     if (t.id === "yesno") {
       var Y = Q.yes;
       if (c.advice) {
         pool = c.words.indexOf("можно") >= 0 ? Y.adviceTitles["можно"] : c.words.indexOf("стоит") >= 0 ? Y.adviceTitles["стоит"] : Y.adviceTitles.other;
-        lines = Y.adviceLines;
+        lines = Y.adviceLines; more = "yesAdvice";
       } else if (anyOf(Q.positive, c)) {
-        pool = Y.sureTitles; lines = Y.sureLines;
+        pool = Y.sureTitles; lines = Y.sureLines; more = "yesSure";
       } else {
         // Непонятно, хорошее спросили или плохое: ответ, который подходит к любому
-        pool = Y.safeTitles; lines = Y.safeLines;
+        pool = Y.safeTitles; lines = Y.safeLines; more = "yesSafe";
       }
     } else if (t.yesTitles && c.form === "yesno" && !c.advice) {
       pool = t.yesTitles;
@@ -723,11 +803,11 @@
       title = title.replace("{N}", noun);
       if (many) title = title.replace("пройдёт", "пройдут");
     }
-    var text = pick(lines, r);
+    var text = lineFor(lines, r, title);
     if (t.noMeter) return { title: title, text: text, chance: null, note: "", label: "", keep: false, kind: "" };
     var chance = t.chance || (t.sure ? 100 : 86 + Math.floor(r() * 14));
     var note = pick(t.notes || (t.sure ? Q.sureNotes : Q.notes), r).replace("{r}", String(100 - chance));
-    return { title: title, text: text, chance: chance, note: note, label: t.label || "Шанс на успех", kind: t.id };
+    return { title: title, text: text, chance: chance, note: note, label: t.label || "Шанс на успех", kind: t.id, more: more };
   }
 
   function meetAnswer(c) {
@@ -838,8 +918,14 @@
       mini.appendChild(cardFace(card));
       $("a-card-name").textContent = card.name;
     }
+    // Что значит карта и вывод; у старых ответов из истории их нет
+    $("a-cardtext").textContent = a.cardText || "";
+    $("a-cardtext").hidden = !(card && a.cardText);
+    $("a-line").hidden = !(card && a.cardText);
     $("a-title").textContent = a.title;
     $("a-text").textContent = a.text;
+    $("a-sum").textContent = a.sum || "";
+    $("a-sum-box").hidden = !a.sum;
     // У бережных ответов шкалы нет
     var hasChance = typeof a.chance === "number";
     $("a-chance-row").hidden = !hasChance;
@@ -870,6 +956,7 @@
     var text = "Спросила у карт: «" + current.q + "»\n" +
       (card ? "Выпала карта: " + card.name + "\n" : "") +
       "Ответ: " + title + current.text +
+      (current.sum ? "\nВывод: " + current.sum : "") +
       (typeof current.chance === "number" ? "\n" + (current.label || "Шанс на успех") + ": " + current.chance + "%" : "");
     var url = "https://t.me/share/url?url=" + encodeURIComponent(APP_LINK) + "&text=" + encodeURIComponent(text);
     haptic("light");
@@ -1029,5 +1116,5 @@
   init();
 
   // Для проверки текстов в консоли браузера
-  window.__goroskop = { readingFor: readingFor, answerFor: answerFor, nameForms: nameForms, fill: fill, deck: DECK };
+  window.__goroskop = { readingFor: readingFor, answerFor: answerFor, analyze: analyze, nameForms: nameForms, fill: fill, deck: DECK };
 })();
