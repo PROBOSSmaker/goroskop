@@ -218,7 +218,18 @@
     $("r-sum").textContent = fill(today.sum, who);
   }
 
+  // Как лежат карты колоды под верхней (верхняя — карта дня — лежит ровно)
+  var PILE_REST = [
+    "translate(-7.6px, 3.8px) rotate(-6deg)",
+    "translate(7.5px, 5.7px) rotate(5deg)",
+    "translate(-3px, 6px) rotate(-2deg)",
+    "translate(4px, 2px) rotate(2.5deg)"
+  ];
+  var LIFT_REST = "translate(0px, 0px) rotate(0deg)";
+  var HINT = "Нажми на колоду, чтобы вытянуть карту дня";
+
   function renderToday() {
+    stopDraw();
     var d = new Date();
     today = readingFor(d);
     $("date").textContent = WEEKDAYS[d.getDay()] + ", " + d.getDate() + " " + MONTHS[d.getMonth()];
@@ -230,6 +241,12 @@
     back.appendChild(cardBack());
     front.textContent = "";
     front.appendChild(cardFace(today.card));
+    var piles = $("tarot").querySelectorAll(".pile");
+    for (var i = 0; i < piles.length; i++) {
+      piles[i].textContent = "";
+      piles[i].appendChild(cardBack());
+      piles[i].style.transform = PILE_REST[i];
+    }
     $("card-keys").textContent = today.card.keys || "";
     renderReading();
     showCard(loadOpened() === today.iso, false);
@@ -241,14 +258,14 @@
     var t = $("tarot"), reading = $("reading");
     t.classList.toggle("instant", !animate);
     t.classList.toggle("open", open);
-    t.disabled = open;
+    t.disabled = open || drawing;
     t.setAttribute("aria-label", open ? "Карта дня: " + today.card.name : "Открыть карту дня");
     $("deck-hint").hidden = open;
     $("card-keys").hidden = !open || animate;
     reading.classList.remove("appear");
     if (!open) { reading.hidden = true; return; }
     if (!animate) { reading.hidden = false; return; }
-    setTimeout(function () {
+    later(700, function () {
       $("card-keys").hidden = false;
       reading.hidden = false;
       void reading.offsetWidth;
@@ -257,15 +274,90 @@
       // Чтобы было видно, что ниже расклад, чуть подвигаем экран
       var top = reading.getBoundingClientRect().top, want = window.innerHeight * 0.55;
       if (top > want) window.scrollBy({ top: top - want, behavior: "smooth" });
-    }, 700);
+    });
+  }
+
+  // ---------- утка тасует колоду и вытягивает карту дня ----------
+  var drawing = false, drawTimers = [], drawAnims = [];
+  function later(ms, fn) { drawTimers.push(setTimeout(fn, ms)); }
+  function stopDraw() {
+    drawTimers.forEach(clearTimeout);
+    drawAnims.forEach(function (a) { try { a.cancel(); } catch (e) {} });
+    drawTimers = [];
+    drawAnims = [];
+    drawing = false;
+    var els = $("tarot").querySelectorAll(".pile, .tarot-lift");
+    for (var i = 0; i < els.length; i++) els[i].style.zIndex = "";
+    $("deck").classList.remove("busy", "pull", "reveal");
+    $("deck-hint").textContent = HINT;
+  }
+  function move(el, frames, duration, delay) {
+    drawAnims.push(el.animate(frames, { duration: duration, delay: delay, fill: "none" }));
+  }
+  // Один круг тасовки: колода делится на две стопки, потом карты по очереди ложатся обратно.
+  // sides: в какую сторону летит каждая карта, order: в каком порядке они возвращаются (последняя сверху).
+  function riffle(cards, rest, t0, sides, order, z) {
+    var dur = 800;
+    cards.forEach(function (el, i) {
+      var side = sides[i], m = order.indexOf(i);
+      var away = "translate(" + side * 60 + "px, " + (-8 - 2 * m) + "px) rotate(" + side * (8 + m) + "deg)";
+      var s = 0.34 + m * 0.1, e = s + 0.18;
+      move(el, [
+        { transform: rest[i], offset: 0, easing: "cubic-bezier(.3, .7, .4, 1)" },
+        { transform: away, offset: 0.25 },
+        { transform: away, offset: s, easing: "cubic-bezier(.5, 0, .3, 1)" },
+        { transform: rest[i], offset: e },
+        { transform: rest[i], offset: 1 }
+      ], dur, t0);
+      later(t0 + Math.round((s + 0.09) * dur), function () { el.style.zIndex = String(z + m); });
+    });
+    later(t0 + Math.round(0.34 * dur), function () { haptic("light"); });
   }
 
   function openCard() {
-    if (!today || $("tarot").classList.contains("open")) return;
+    if (!today || drawing || $("tarot").classList.contains("open")) return;
     if (renderedDay !== isoDate(new Date())) renderToday(); // наступил новый день
     saveOpened(today.iso);
     haptic("medium");
-    showCard(true, !reduceMotion);
+    var t = $("tarot"), lift = $("tarot-lift");
+    if (reduceMotion || !lift.animate) { showCard(true, !reduceMotion); return; }
+    drawing = true;
+    t.disabled = true;
+    var deck = $("deck"), hint = $("deck-hint");
+    var cards = Array.prototype.slice.call(t.querySelectorAll(".pile")).concat([lift]);
+    var rest = PILE_REST.concat([LIFT_REST]);
+    deck.classList.add("busy");
+    hint.textContent = "Утка тасует колоду…";
+    // Два круга тасовки; во втором карта дня ложится в середину колоды
+    riffle(cards, rest, 120, [-1, 1, -1, 1, 1], [0, 1, 2, 4, 3], 11);
+    riffle(cards, rest, 960, [1, -1, 1, -1, -1], [1, 0, 4, 2, 3], 21);
+    // Утка вытягивает к себе из середины колоды именно её
+    var tp = 1800, out = "translate(-60px, -10px) rotate(-9deg)";
+    later(tp, function () {
+      hint.textContent = "…и вытягивает твою карту";
+      deck.classList.add("pull");
+      haptic("light");
+    });
+    move(lift, [
+      { transform: LIFT_REST, offset: 0, easing: "cubic-bezier(.3, .7, .4, 1)" },
+      { transform: out, offset: 0.42 },
+      { transform: out, offset: 0.55, easing: "cubic-bezier(.5, 0, .3, 1)" },
+      { transform: LIFT_REST, offset: 1 }
+    ], 900, tp);
+    later(tp + 450, function () { lift.style.zIndex = "40"; });
+    later(tp + 560, function () { deck.classList.remove("pull"); });
+    later(tp + 900, function () {
+      showCard(true, true);
+      haptic("medium");
+    });
+    later(tp + 1200, function () { deck.classList.add("reveal"); });
+    later(tp + 1750, function () {
+      drawing = false;
+      deck.classList.remove("busy");
+      for (var i = 0; i < cards.length; i++) cards[i].style.zIndex = "";
+      hint.textContent = HINT;
+    });
+    later(tp + 2300, function () { deck.classList.remove("reveal"); });
   }
 
   // ---------- ответы на вопросы ----------
@@ -399,7 +491,8 @@
     // К ответу выпадает карта под тему вопроса
     var pool = T.answerCards[kind] || T.answerCards.general;
     a.card = pick(pool, rng(hash("card|" + normalize(q) + "|" + a.day)));
-    // Подробности как в маленьком раскладе: что значит карта, ещё фраза к ответу и вывод
+    // Подробности как в маленьком раскладе: что значит карта, ответ и второй абзац,
+    // где карта говорит, что видит, и даёт совет
     var M = Q.more[key] || Q.more.general;
     var r = rng(hash("more|" + normalize(q) + "|" + a.day));
     var meaning = cardMeaning(DECK[a.card]);
@@ -407,9 +500,12 @@
     a.cardText = meaning + " " + fresh(M.card || Q.more.general.card, r, used);
     var extra = fresh(M.lines, r, used);
     if (extra) a.text += " " + extra;
-    a.sum = fresh(M.advice, r, used);
+    var deep = [fresh((T.says || {})[a.card], r, used), fresh(M.advice, r, used)].filter(Boolean).join(" ");
+    if (deep) a.text += "\n" + deep;
     return a;
   }
+  // Весь текст ответа; у старых ответов из истории совет лежал отдельно, как «Вывод»
+  function answerText(a) { return a.sum ? a.text + "\n" + a.sum : a.text; }
 
   // Первая фраза описания карты: «Сила — карта внутренней мощи…»
   function cardMeaning(card) {
@@ -842,7 +938,7 @@
       b.appendChild(s);
       b.addEventListener("click", function () {
         haptic("light");
-        showAnswer(a, true);
+        showAnswer(a);
       });
       li.appendChild(b);
       ul.appendChild(li);
@@ -852,6 +948,98 @@
   // ---------- экран вопроса ----------
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var busy = false;
+
+  // ---------- ожидание ответа: утка раскладывает веер и выбирает карту ----------
+  var thinkTimers = [];
+  function thinkLater(ms, fn) { thinkTimers.push(setTimeout(fn, ms)); }
+  function stopThink() {
+    thinkTimers.forEach(clearTimeout);
+    thinkTimers = [];
+  }
+  var FAN = 7;
+  function fanPose(x, y, deg, scale) {
+    return "translate(" + x.toFixed(1) + "px, " + y.toFixed(1) + "px) rotate(" + deg + "deg) scale(" + scale + ")";
+  }
+  // Показывает анимацию и возвращает, через сколько мс показать ответ.
+  // Блок #thinking к этому моменту уже должен быть виден, иначе переходы не сработают.
+  function think(card) {
+    stopThink();
+    var stage = $("fan-stage"), fan = $("fan"), text = $("thinking-text");
+    fan.textContent = "";
+    stage.classList.remove("reveal");
+    // Без карты (привет, тяжёлые мысли) и без анимаций — просто утка думает
+    if (!card || reduceMotion) {
+      stage.classList.add("solo");
+      text.textContent = "Утка думает…";
+      return reduceMotion ? 350 : 1200;
+    }
+    stage.classList.remove("solo");
+    text.textContent = "Утка раскладывает карты…";
+    var pick = 2 + hash(card.id) % 3, cards = [], i;
+    for (i = 0; i < FAN; i++) {
+      var c = span("fan-card"), hop = span("fan-hop"), flip = span("fan-flip"), back = span("fan-side fan-back");
+      back.appendChild(cardBack());
+      flip.appendChild(back);
+      if (i === pick) {
+        var front = span("fan-side fan-front");
+        front.appendChild(cardFace(card));
+        flip.appendChild(front);
+      }
+      hop.appendChild(flip);
+      c.appendChild(hop);
+      c.style.transform = fanPose(0, 6, (i - 3) * 1.5, 1);
+      c.style.transitionDelay = i * 40 + "ms";
+      fan.appendChild(c);
+      cards.push(c);
+    }
+    void fan.offsetWidth;
+    // Веер: карты расходятся дугой
+    cards.forEach(function (c, n) {
+      var deg = (n - 3) * 10, rad = deg * Math.PI / 180, R = 150;
+      c.style.transform = fanPose(R * Math.sin(rad), R * (1 - Math.cos(rad)), deg, 1);
+    });
+    // Подсветка бежит по картам туда и обратно, замедляется и останавливается на нужной
+    var path = [], k;
+    for (k = 0; k < FAN; k++) path.push(k);
+    for (k = FAN - 2; k >= pick; k--) path.push(k);
+    var t = 640, gap = 56;
+    thinkLater(t, function () {
+      text.textContent = "Утка выбирает карту…";
+      cards.forEach(function (c) { c.style.transitionDelay = "0ms"; });
+    });
+    path.forEach(function (n) {
+      thinkLater(t, function () {
+        cards.forEach(function (c, m) { c.classList.toggle("hot", m === n); });
+        haptic("select");
+      });
+      t += Math.round(gap);
+      gap *= 1.1;
+    });
+    // Выбранная карта выходит вперёд, остальные убираются, карта открывается
+    thinkLater(t + 80, function () {
+      text.textContent = "Вот она!";
+      cards.forEach(function (c, m) {
+        if (m === pick) {
+          c.classList.remove("hot");
+          c.classList.add("chosen");
+          c.style.transform = fanPose(0, -18, 0, 1.3);
+        } else {
+          c.style.transform = fanPose(0, 14, 0, 0.86);
+          c.style.opacity = "0";
+        }
+      });
+      haptic("light");
+    });
+    thinkLater(t + 520, function () {
+      cards[pick].classList.add("flipped");
+      haptic("medium");
+    });
+    thinkLater(t + 760, function () {
+      stage.classList.add("reveal");
+      text.textContent = "Выпала карта: " + card.name;
+    });
+    return t + 1380;
+  }
 
   function ask(q) {
     q = (q || "").replace(/\s+/g, " ").trim();
@@ -870,22 +1058,29 @@
     $("hint").hidden = true;
     input.blur();
     $("answer").hidden = true;
-    $("thinking").hidden = false;
     $("ask-btn").disabled = true;
     haptic("medium");
     var a = answerFor(q, new Date());
+    var thinking = $("thinking");
+    thinking.hidden = false;
+    var wait = think(a.card && DECK[a.card]);
+    // Клавиатура успевает спрятаться, потом показываем утку целиком
+    setTimeout(function () {
+      thinking.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest" });
+    }, 220);
     setTimeout(function () {
       busy = false;
-      $("thinking").hidden = true;
+      stopThink();
+      thinking.hidden = true;
       $("ask-btn").disabled = false;
       input.value = "";
-      showAnswer(a, false);
+      showAnswer(a);
       if (a.keep !== false) remember(a); // «привет» и тяжёлые мысли в историю не пишем
       haptic("success");
-    }, reduceMotion ? 350 : 1300);
+    }, wait);
   }
 
-  function showAnswer(a, fromHistory) {
+  function showAnswer(a) {
     current = a;
     $("a-q").textContent = "«" + a.q + "»";
     var card = a.card && DECK[a.card];
@@ -896,14 +1091,18 @@
       mini.appendChild(cardFace(card));
       $("a-card-name").textContent = card.name;
     }
-    // Что значит карта и вывод; у старых ответов из истории их нет
+    // Что значит карта; у самых старых ответов из истории этого нет
     $("a-cardtext").textContent = a.cardText || "";
     $("a-cardtext").hidden = !(card && a.cardText);
     $("a-line").hidden = !(card && a.cardText);
     $("a-title").textContent = a.title;
-    $("a-text").textContent = a.text;
-    $("a-sum").textContent = a.sum || "";
-    $("a-sum-box").hidden = !a.sum;
+    var textBox = $("a-text");
+    textBox.textContent = "";
+    answerText(a).split("\n").forEach(function (part) {
+      var p = document.createElement("p");
+      p.textContent = part;
+      textBox.appendChild(p);
+    });
     // Заметка вроде «Напиши MikleT»; у старых ответов из истории она была про шкалу шанса, её не показываем
     var note = typeof a.chance === "number" ? "" : a.note || "";
     $("a-note").textContent = note;
@@ -913,7 +1112,7 @@
     box.classList.remove("pop");
     void box.offsetWidth;
     box.classList.add("pop");
-    box.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: fromHistory ? "start" : "nearest" });
+    box.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   }
 
   function share() {
@@ -922,8 +1121,7 @@
     var card = current.card && DECK[current.card];
     var text = "Спросила у карт: «" + current.q + "»\n" +
       (card ? "Выпала карта: " + card.name + "\n" : "") +
-      "Ответ: " + title + current.text +
-      (current.sum ? "\nВывод: " + current.sum : "");
+      "Ответ: " + title + answerText(current);
     var url = "https://t.me/share/url?url=" + encodeURIComponent(APP_LINK) + "&text=" + encodeURIComponent(text);
     haptic("light");
     if (tg && tg.openTelegramLink) {

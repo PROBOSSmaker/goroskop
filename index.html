@@ -11,7 +11,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/caveat-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/nunito-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -79,13 +79,25 @@
       </div>
     </header>
 
-    <div class="deck">
-      <button type="button" class="tarot" id="tarot" aria-label="Открыть карту дня">
-        <span class="tarot-inner">
-          <span class="tarot-side tarot-back" id="tarot-back"></span>
-          <span class="tarot-side tarot-front" id="tarot-front"></span>
-        </span>
-      </button>
+    <div class="deck" id="deck">
+      <div class="deck-stage">
+        <button type="button" class="tarot" id="tarot" aria-label="Открыть карту дня">
+          <span class="pile" aria-hidden="true"></span>
+          <span class="pile" aria-hidden="true"></span>
+          <span class="pile" aria-hidden="true"></span>
+          <span class="pile" aria-hidden="true"></span>
+          <span class="tarot-lift" id="tarot-lift">
+            <span class="tarot-inner">
+              <span class="tarot-side tarot-back" id="tarot-back"></span>
+              <span class="tarot-side tarot-front" id="tarot-front"></span>
+            </span>
+          </span>
+        </button>
+        <span class="deck-duck" aria-hidden="true"><svg class="duck" width="64" height="67"><use href="#duck"/></svg></span>
+        <svg class="spark spark-1" width="26" height="26" aria-hidden="true"><use href="#i-sparkle"/></svg>
+        <svg class="spark spark-2" width="20" height="20" aria-hidden="true"><use href="#i-sparkle"/></svg>
+        <svg class="spark spark-3" width="16" height="16" aria-hidden="true"><use href="#i-sparkle"/></svg>
+      </div>
       <p class="deck-hint hand" id="deck-hint">Нажми на колоду, чтобы вытянуть карту дня</p>
       <p class="card-keys hand" id="card-keys" hidden></p>
     </div>
@@ -119,8 +131,13 @@
     <div class="chips" id="chips"></div>
 
     <div class="thinking" id="thinking" hidden>
-      <svg class="duck wobble" width="72" height="75" aria-hidden="true"><use href="#duck"/></svg>
-      <p class="hand">Утка тасует колоду…</p>
+      <div class="fan-stage" id="fan-stage" aria-hidden="true">
+        <span class="fan" id="fan"></span>
+        <svg class="duck fan-duck wobble" width="64" height="67"><use href="#duck"/></svg>
+        <svg class="spark spark-a" width="24" height="24"><use href="#i-sparkle"/></svg>
+        <svg class="spark spark-b" width="18" height="18"><use href="#i-sparkle"/></svg>
+      </div>
+      <p class="hand" id="thinking-text" aria-live="polite">Утка думает…</p>
     </div>
 
     <section class="answer" id="answer" aria-live="polite" hidden>
@@ -133,12 +150,7 @@
         <p class="a-cardtext" id="a-cardtext" hidden></p>
         <hr class="r-line" id="a-line" hidden>
         <h2 class="hand red" id="a-title"></h2>
-        <p class="answer-text" id="a-text"></p>
-        <div class="a-sum" id="a-sum-box" hidden>
-          <hr class="r-line">
-          <h3 class="hand a-sum-head">Вывод</h3>
-          <p class="a-sum-text" id="a-sum"></p>
-        </div>
+        <div class="answer-text" id="a-text"></div>
         <p class="note" id="a-note"></p>
         <button type="button" class="btn btn-ink" id="share"><svg width="17" height="17" aria-hidden="true"><use href="#i-send"/></svg>Отправить MikleT</button>
       </div>
@@ -164,7 +176,7 @@
   <button type="button" class="tab" data-view="ask"><svg width="20" height="20" aria-hidden="true"><use href="#i-chat"/></svg>Спросить</button>
 </nav>
 
-<script src="data.js?v=5"></script>
-<script src="app.js?v=6"></script>
+<script src="data.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

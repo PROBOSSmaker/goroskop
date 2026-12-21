@@ -163,10 +163,12 @@ h1, h2, h3, p { margin: 0; }
 .tc-medal { width: 6.2em; height: 6.2em; }
 .tc-back span { font: 700 1.7em/1 Caveat, cursive; color: var(--paper); }
 
-/* Колода: карта дня переворачивается по нажатию */
+/* Колода: по нажатию утка тасует её, вытягивает карту дня, и карта переворачивается */
 .deck { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 6px; }
+.deck-stage { position: relative; width: 156px; height: 260px; }
 .tarot {
   position: relative;
+  z-index: 1;
   display: block;
   width: 156px;
   height: 260px;
@@ -175,30 +177,25 @@ h1, h2, h3, p { margin: 0; }
   background: none;
   color: inherit;
   font-size: 15.6px;
-  perspective: 1100px;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 .tarot:disabled { cursor: default; opacity: 1; }
 .tarot:focus-visible { outline: 3px solid var(--red); outline-offset: 6px; border-radius: 1em; }
-/* Стопка карт под верхней, пока колода закрыта */
-.tarot::before, .tarot::after {
-  content: "";
+/* Остальная колода под верхней картой; пропадает, когда карта открыта */
+.pile, .tarot-lift {
   position: absolute;
   top: 0; right: 0; bottom: 0; left: 0;
-  border: 2px solid var(--ink);
-  border-radius: 0.9em;
-  background: var(--red);
-  transition: opacity .35s ease, transform .35s ease;
+  display: block;
 }
-.tarot::before { transform: rotate(-6deg) translate(-8px, 3px); }
-.tarot::after { transform: rotate(5deg) translate(8px, 5px); background: #C21F35; }
-.tarot.open::before, .tarot.open::after { opacity: 0; transform: none; }
+.pile { transition: opacity .35s ease; }
+.pile .tc-back { box-shadow: 2px 2px 0 var(--ink); }
+.tarot.open .pile { opacity: 0; }
+.tarot-lift { z-index: 10; perspective: 1100px; }
 .tarot-inner {
   position: absolute;
   top: 0; right: 0; bottom: 0; left: 0;
-  z-index: 1;
   display: block;
   transform-style: preserve-3d;
   transition: transform .75s cubic-bezier(.3, .75, .3, 1);
@@ -214,9 +211,40 @@ h1, h2, h3, p { margin: 0; }
 }
 .tarot-back { box-shadow: 4px 4px 0 var(--ink); }
 .tarot-front { transform: rotateY(180deg); box-shadow: 4px 4px 0 var(--ink); }
-.tarot:not(.open) { animation: float 2.8s ease-in-out infinite; }
+.deck:not(.busy) .tarot:not(.open) { animation: float 2.8s ease-in-out infinite; }
 @keyframes float { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-5px) rotate(-1deg); } }
-.tarot.instant .tarot-inner, .tarot.instant::before, .tarot.instant::after { transition: none; }
+.tarot.instant .tarot-inner, .tarot.instant .pile { transition: none; }
+/* Утка, которая тасует колоду, появляется слева только на время гадания */
+.deck-duck {
+  position: absolute;
+  left: -76px;
+  bottom: 4px;
+  z-index: 2;
+  display: block;
+  width: 64px;
+  height: 67px;
+  opacity: 0;
+  transform: translateY(12px) scale(.6);
+  transition: opacity .25s ease, transform .35s cubic-bezier(.3, 1.6, .5, 1);
+  pointer-events: none;
+}
+.deck-duck .duck { display: block; transform-origin: 50% 90%; }
+.deck.busy .deck-duck { opacity: 1; transform: none; }
+.deck.busy .deck-duck .duck { animation: wobble .3s ease-in-out infinite alternate; }
+.deck.pull .deck-duck { transform: translate(6px, -12px) rotate(10deg); }
+/* Искорки, когда карта открылась */
+.spark { position: absolute; z-index: 3; opacity: 0; pointer-events: none; }
+.spark-1 { top: -12px; right: -18px; }
+.spark-2 { top: 34%; left: -24px; }
+.spark-3 { bottom: 26px; right: -22px; }
+.reveal .spark { animation: twinkle .9s ease-out both; }
+.reveal .spark-2, .reveal .spark-b { animation-delay: .12s; }
+.reveal .spark-3 { animation-delay: .24s; }
+@keyframes twinkle {
+  0% { opacity: 0; transform: scale(.3) rotate(0); }
+  35% { opacity: 1; transform: scale(1.15) rotate(25deg); }
+  100% { opacity: 0; transform: scale(.7) rotate(60deg); }
+}
 .deck-hint { max-width: 300px; font-size: 22px; line-height: 1.1; color: var(--ink-2); text-align: center; text-wrap: balance; }
 .deck-hint[hidden], .card-keys[hidden] { display: none; }
 .card-keys { font-size: 22px; line-height: 1.1; color: var(--ink-2); text-align: center; text-wrap: balance; }
@@ -289,13 +317,53 @@ h1, h2, h3, p { margin: 0; }
 }
 .chip:active { background: var(--card); }
 
-.thinking { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0 6px; }
+.thinking {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0 6px;
+  scroll-margin-bottom: calc(86px + var(--bottom));
+}
 .thinking[hidden] { display: none; }
-.thinking p { font-size: 24px; color: var(--ink-2); }
+.thinking p { min-height: 1.1em; font-size: 24px; line-height: 1.1; color: var(--ink-2); text-align: center; }
+/* Ожидание ответа: утка раскладывает веер, выбирает карту и открывает её */
+.fan-stage { position: relative; width: 100%; height: 206px; }
+.fan-stage.solo { height: 82px; }
+.fan-card {
+  position: absolute;
+  left: calc(50% - 33px);
+  top: 34px;
+  z-index: 1;
+  display: block;
+  width: 66px;
+  height: 110px;
+  font-size: 6.6px;
+  transition: transform .42s cubic-bezier(.3, .75, .3, 1), opacity .3s ease;
+}
+.fan-hop, .fan-flip, .fan-side {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  display: block;
+}
+.fan-hop { perspective: 600px; transition: transform .12s ease-out; }
+.fan-card.hot .fan-hop { transform: translateY(-14px); }
+.fan-flip { transform-style: preserve-3d; transition: transform .55s cubic-bezier(.3, .75, .3, 1); }
+.fan-card.flipped .fan-flip { transform: rotateY(180deg); }
+.fan-side { border-radius: 0.9em; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.fan-front { transform: rotateY(180deg); }
+.fan-card .tc-back, .fan-card .tc-face { border-width: 1.5px; box-shadow: 2px 2px 0 var(--ink); }
+.fan-card.hot .tc-back { box-shadow: 0 0 0 3px var(--yellow), 3px 3px 0 2px var(--ink); }
+.fan-card.chosen { z-index: 20; }
+.fan-duck { position: absolute; left: calc(50% - 32px); top: 136px; z-index: 10; }
+.fan-stage.solo .fan-duck { top: 8px; }
+.fan-stage.solo .fan, .fan-stage.solo .spark { display: none; }
+.spark-a { top: 2px; left: calc(50% + 50px); }
+.spark-b { top: 84px; left: calc(50% - 74px); }
 .wobble { animation: wobble .7s ease-in-out infinite alternate; transform-origin: 50% 90%; }
 @keyframes wobble { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
 
-.answer { display: flex; flex-direction: column; }
+.answer { display: flex; flex-direction: column; scroll-margin-top: 14px; }
 .answer[hidden] { display: none; }
 .answer.pop .answer-card { animation: pop .35s ease-out; }
 @keyframes pop { from { opacity: 0; transform: translateY(10px) rotate(0.6deg); } to { opacity: 1; transform: rotate(0.6deg); } }
@@ -322,14 +390,12 @@ h1, h2, h3, p { margin: 0; }
 .drawn-text b { font-size: 27px; line-height: 1; overflow-wrap: anywhere; }
 .answer-q { font-size: 13px; font-weight: 700; font-style: italic; color: var(--muted); overflow-wrap: anywhere; }
 .answer-card h2 { font-size: 34px; line-height: 1; }
-.answer-text { font-size: 15px; line-height: 1.5; font-weight: 700; text-wrap: pretty; }
+.answer-text { display: flex; flex-direction: column; gap: 8px; }
+.answer-text p { font-size: 15px; line-height: 1.5; font-weight: 700; text-wrap: pretty; }
+.answer-text p + p { font-weight: 600; }
 .a-cardtext { font-size: 14.5px; line-height: 1.5; text-wrap: pretty; }
 .a-cardtext[hidden] { display: none; }
 .answer-card .r-line { margin: 2px 0; }
-.a-sum { display: flex; flex-direction: column; gap: 7px; }
-.a-sum[hidden] { display: none; }
-.a-sum-head { font-size: 25px; line-height: 1.05; color: var(--red); }
-.a-sum-text { font-size: 15px; line-height: 1.5; text-wrap: pretty; }
 .note[hidden] { display: none; }
 .note { font-size: 12.5px; line-height: 1.4; font-weight: 700; color: var(--muted); }
 .note:empty { display: none; }
@@ -418,6 +484,7 @@ h1, h2, h3, p { margin: 0; }
 body.typing .tabs { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .wobble, .shake, .answer.pop .answer-card, .tarot:not(.open), .reading.appear { animation: none; }
-  .tarot-inner, .tarot::before, .tarot::after { transition: none; }
+  .wobble, .shake, .answer.pop .answer-card, .deck:not(.busy) .tarot:not(.open), .reading.appear,
+  .reveal .spark, .deck.busy .deck-duck .duck { animation: none; }
+  .tarot-inner, .pile, .deck-duck, .fan-card, .fan-hop, .fan-flip { transition: none; }
 }
