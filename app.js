@@ -387,7 +387,7 @@
     "я": "ты", "мне": "тебе", "меня": "тебя", "мной": "тобой", "мой": "твой", "моя": "твоя", "мое": "твоё", "моё": "твоё",
     "мои": "твои", "моего": "твоего", "моей": "твоей", "моих": "твоих", "моим": "твоим", "моими": "твоими", "моему": "твоему", "мою": "твою"
   };
-  var ORD = ["первый", "второй", "третий", "четвёртый", "пятый", "шестой"];
+  var ORD = ["первого", "второго", "третьего", "четвёртого", "пятого", "шестого"];
 
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function normalize(s) {
@@ -484,9 +484,9 @@
   }
 
   // ---------- карта к ответу ----------
-  // Карта тянется честно из всей колоды (taro.js), ответ собирается из её значения:
-  // заголовок — как карта отвечает на вопрос, первый абзац — что она говорит про тему
-  // вопроса, второй — её совет. Мягкий набор карт — только для вопросов про вас двоих.
+  // Карта тянется честно из всей колоды (taro.js), ответ — карта и её трактовка, без заголовка:
+  // первый абзац — что карта говорит про тему вопроса, второй — её совет.
+  // Мягкий набор карт — только для вопросов про вас двоих.
   var TARO = window.GOROSKOP_TARO;
   var MEAN = {};
   TARO.cards.forEach(function (c) { MEAN[c.id] = c; });
@@ -494,8 +494,8 @@
   var LEVEL = { no: 0, unlikely: 1, maybe: 2, likely: 3, yes: 4 };
   var OPEN_FORMS = ["how", "what", "which", "why", "where", "whatif", "who"];
   function cardById(id) { return (id && (MEAN[id] || DECK[id])) || null; }
-  function lc(s) { return s.charAt(0).toLowerCase() + s.slice(1); }
-  function fromSet(set, yn, r) { return pick(set[yn] || set.maybe, r); }
+  // «MikleT, конечно» → «MikleT, конечно.»
+  function sentence(s) { return s && !/[.!?…]$/.test(s) ? s + "." : s || ""; }
   // Карты тянутся без повторов: на «А или Б» у каждого варианта своя
   function drawCards(pool, n, seed) {
     var r = rng(hash("taro|" + seed)), left = pool.slice(), out = [];
@@ -517,8 +517,10 @@
     var m = MEAN[id], yn = p.gentle ? "yes" : m.yn;
     a.card = id;
     a.cardText = m.core;
-    a.title = titleFor(p, m, yn, rng(hash("title|" + seed)));
-    var first = [p.lead, p.style === "when" ? whenOf(m, yn, p.gentle).text : "", m[p.sphere] || m.general, p.after];
+    // Заголовка нет: выпала карта, дальше её трактовка. Готовый ответ («MikleT, конечно»,
+    // «Конечно, вместе», какому варианту выпала карта) идёт первой фразой
+    a.title = "";
+    var first = [sentence(p.say), p.lead, p.style === "when" ? whenOf(m, yn, p.gentle) : "", m[p.sphere] || m.general, p.after];
     a.text = first.filter(Boolean).join(" ") + "\n" + m.advice;
     a.note = p.note || "";
     return a;
@@ -526,26 +528,6 @@
   // Весь текст ответа; у старых ответов из истории совет лежал отдельно, как «Вывод»
   function answerText(a) { return a.sum ? a.text + "\n" + a.sum : a.text; }
 
-  // Заголовок ответа: по тому, что карта говорит на «да или нет», или суть карты
-  function titleFor(p, m, yn, r) {
-    var TT = TARO.titles;
-    switch (p.style) {
-      case "fixed": return p.title;
-      case "verdict":
-        if (p.good && p.recover) return fromSet(TT.recover, yn, r).replace("{G}", p.good).replace("{g}", lc(p.good));
-        return p.good ? fromSet(TT.good, yn, r).replace("{G}", p.good).replace("{g}", lc(p.good)) : fromSet(TT.verdict, yn, r);
-      case "advice": return fromSet(TT.advice[p.word] || TT.advice.other, yn, r);
-      case "worry": return fromSet(TT.worry, yn, r);
-      case "fear":
-        if (yn === "yes") return p.safe;
-        if (yn === "likely") return p.safeLikely;
-        return fromSet(TT[p.fear], yn, r);
-      case "heal": return fromSet(TT[p.heal], yn, r);
-      case "when": return whenOf(m, yn, p.gentle).title;
-      case "howmany": return fromSet(TT.howmany, yn, r);
-      default: return m.head;
-    }
-  }
   // «Когда?»: Мечи и Жезлы — скоро, Пентакли — не скоро, трудная карта — придётся подождать
   function whenOf(m, yn, gentle) {
     var W = TARO.when;
@@ -596,7 +578,7 @@
     if (anyOf(S.love, c)) return "love";
     return "general";
   }
-  // Что делать с вопросом: style — какой заголовок, sphere — что карта говорит, gentle — про вас
+  // Что делать с вопросом: style — что за вопрос, sphere — что карта говорит, gentle — про вас
   function plan(c, style, extra) {
     var p = { style: style, sphere: sphereOf(c), gentle: !!c.us };
     for (var k in extra) if (own(extra, k)) p[k] = extra[k];
@@ -610,17 +592,11 @@
     }
     return null;
   }
-  // Ждёт хорошего («Всё будет хорошо?») — карта отвечает «да» или «нет».
+  // Ждёт хорошего («Всё будет хорошо?») — вопрос «да или нет».
   // Непонятно, хорошее спросили или плохое («Будет ли контрольная?») — просто что говорит карта
   function yesNo(c, good) {
-    if (good || anyOf(Q.positive, c)) return plan(c, "verdict", { good: good || "" });
+    if (good || anyOf(Q.positive, c)) return plan(c, "verdict");
     return open(c);
-  }
-  function adviceWord(c) {
-    if (c.words.indexOf("стоит") >= 0) return "стоит";
-    if (c.words.indexOf("можно") >= 0) return "можно";
-    if (c.words.indexOf("нужно") >= 0 || c.words.indexOf("надо") >= 0) return "нужно";
-    return "other";
   }
 
   function analyze(q, d, withEither) {
@@ -670,16 +646,16 @@
     // «Я красивая?» — тут MikleT отвечает за карты
     if (t.warm) {
       c.us = true;
-      return plan(c, "fixed", { title: pick(t.titles, c.r), sphere: "self" });
+      return plan(c, "fixed", { say: pick(t.titles, c.r), sphere: "self" });
     }
     if (t.self) return open(c, { sphere: "self", note: t.care ? TARO.notes.sad : "" });
-    if (id === "yay") return plan(c, "fixed", { title: pick(TARO.titles.yay, c.r), lead: TARO.leads.next });
-    if (c.advice) return plan(c, "advice", { word: adviceWord(c) });
-    // «Найду ли ключи?», «Отменят ли пары?», «Будет ли снег?» — тут карта просто говорит «да» или «нет»
+    if (id === "yay") return plan(c, "fixed", { say: pick(TARO.yay, c.r), lead: TARO.leads.next });
+    if (c.advice) return plan(c, "advice");
+    // «Найду ли ключи?», «Отменят ли пары?», «Будет ли снег?» — вопросы «да или нет»
     // «Я потеряла телефон», «Где мои ключи?» — найдётся ли
-    if (id === "lost" && (!c.asked || c.form === "where")) return plan(c, "verdict", { good: "Найдёшь" });
-    if (c.form === "yesno" && t.literal && (c.asked || good)) return plan(c, "verdict", { good: good ? good.title : "" });
-    if (c.form === "yesno" && (c.asked || id === "yesno")) return yesNo(c, good && good.title);
+    if (id === "lost" && (!c.asked || c.form === "where")) return plan(c, "verdict");
+    if (c.form === "yesno" && t.literal && (c.asked || good)) return plan(c, "verdict");
+    if (c.form === "yesno" && (c.asked || id === "yesno")) return yesNo(c, !!good);
     return open(c);
   }
 
@@ -692,11 +668,11 @@
       if (g.unless && anyOf(g.unless, c)) continue;
       var future = g.future || {};
       for (var k in future) {
-        if (own(future, k) && hasForm(k, c)) { hit = { tense: "future", verb: future[k] }; break; }
+        if (own(future, k) && hasForm(k, c)) { hit = { tense: "future" }; break; }
       }
       if (!hit && g.past && anyOf(g.past, c)) hit = { tense: "past" };
       if (!hit && g.now && anyOf(g.now, c)) hit = { tense: tenseOf(c, true) };
-      if (!hit && g.nouns && anyOf(g.nouns, c)) hit = { tense: tenseOf(c, false), fixed: fixedFor(g, c) };
+      if (!hit && g.nouns && anyOf(g.nouns, c)) hit = { tense: tenseOf(c, false) };
       if (hit) {
         hit.group = g;
         hit.texts = g.like ? byId(Q.bad, g.like) : g;
@@ -708,23 +684,18 @@
       if (!own(Q.states, s) || !matches(s, c.qn, c.words)) continue;
       var v = Q.states[s].split("|");
       var texts = v[1] ? byId(Q.bad, v[1]) : null;
-      if (tenseOf(c, false) === "future") return { tense: "future", fixed: v[0], texts: texts };
+      if (tenseOf(c, false) === "future") return { tense: "future", texts: texts };
       if (texts) return { tense: "now", texts: texts }; // «мне больно» — утешить
     }
     // «Вдруг не сдам?», «он не пишет» — это тот же вопрос «сдам ли?»
     for (var w = 1; w < c.words.length; w++) {
       var good = c.words[w - 1] === "не" ? goodFor(c.words[w]) : null;
-      if (good) return { tense: "future", fixed: good.title, hint: good.hint, notGood: true };
+      if (good) return { tense: "future", hint: good.hint, notGood: true };
     }
     return null;
   }
-  function fixedFor(g, c) {
-    var f = g.fixed || {};
-    for (var k in f) if (own(f, k) && matches(k, c.qn, c.words)) return f[k];
-    return "";
-  }
 
-  // Плохое: «Сломаю ли я ногу?» — на хорошую карту «Не сломаешь», на трудную «Береги себя»;
+  // Плохое: «Сломаю ли я ногу?» — что карта говорит о самочувствии;
   // уже случилось — как пойдёт дальше; ссоры и «он меня бросит» — про вас, только тёплые карты
   var BAD_SPHERE = { skin: "self", injury: "self", pain: "self", illness: "self", fail: "work", things: "general", loss: "money" };
   var HEALTH = ["skin", "injury", "pain", "illness"];
@@ -741,11 +712,11 @@
         // «Я не справлюсь», «Почему я не высыпаюсь?» — это не вопрос «да или нет»
         if (!c.asked) return open(c, { sphere: "self", note: TARO.notes.sad });
         if (c.form !== "yesno" && (c.form !== "whatif" || /^что /.test(c.core))) return open(c, { sphere: "self" }); // «А если не сдам?» — как «сдам ли?»
-        return plan(c, "verdict", { good: hit.fixed, recover: !!anyOf("recover", c), sphere: anyOf("recover", c) ? "self" : sphereOf(c) });
+        return plan(c, "verdict", { sphere: anyOf("recover", c) ? "self" : sphereOf(c) });
       }
       if (anyOf("notLove", c) && !c.us) return open(c, { sphere: "love" }); // «Вдруг подруга меня не любит?»
       c.us = true;
-      return plan(c, "verdict", { good: hit.fixed });
+      return plan(c, "verdict");
     }
     if (id === "death") {
       if (hit.tense === "future") return { noCard: true, title: TARO.death.title, text: TARO.death.text, keep: false };
@@ -762,27 +733,19 @@
     // Вес и диета: без «да, похудей», только что карта говорит о самочувствии
     if (id === "weight" || id === "diet") return open(c, { sphere: "self" });
     if (g.adviceOnly) {
-      if (id === "breakup") return plan(c, "fixed", { title: pick(t.titles, c.r) });
+      if (id === "breakup") return plan(c, "fixed", { say: pick(t.titles, c.r) });
       if (id === "worry") return plan(c, "worry", extra);
-      extra.word = adviceWord(c);
       extra.note = TARO.notes.decide;
       return plan(c, "advice", extra);
     }
-    if (hit.tense === "future") {
-      var safe = hit.verb ? "Не " + hit.verb : hit.fixed || (c.form === "howmany" ? "Нисколько" : hasExact(c.words, ["будет", "будут"]) ? "Не будет" : hasExact(c.words, ["буду"]) ? "Не будешь" : "Нет");
-      extra.safe = safe;
-      extra.safeLikely = hit.verb ? "Скорее всего, не " + hit.verb : safe === "Нет" || safe === "Нисколько" ? "Скорее нет" : "Скорее всего, " + lc(safe);
-      extra.fear = HEALTH.indexOf(id) >= 0 ? "fearHealth" : !hit.group && hit.fixed ? "fearHard" : "fear";
-      return plan(c, "fear", extra);
-    }
-    // Уже случилось
-    if (c.us) return plan(c, "fixed", { title: pick(t.healTitles || TARO.titles.heal.yes, c.r) });
-    extra.heal = id === "fail" ? "healStudy" : id === "things" || id === "loss" ? "healThings" : "heal";
+    if (hit.tense === "future") return plan(c, "fear", extra);
+    // Уже случилось: про вас — тёплые слова, остальное — что карта говорит дальше
+    if (c.us) return plan(c, "fixed", { say: pick(t.healTitles || ["Скоро станет легче"], c.r) });
     extra.note = TARO.notes.sad;
     return plan(c, "heal", extra);
   }
 
-  // «Сдам ли я?» → «Сдашь» или «Не в этот раз», как ляжет карта; «Любит ли он?» — про вас
+  // «Сдам ли я?» — вопрос «да или нет», карта говорит про учёбу; «Любит ли он?» — про вас
   function goodPlan(c) {
     if (c.form !== "yesno" || c.advice) return null;
     var g = goodWord(c);
@@ -794,20 +757,20 @@
       if (anyOf("notLove", c) && !c.us) return open(c, { sphere: "love" }); // «Любит ли меня мама?» — что говорит карта
       c.us = true;
     }
-    return plan(c, "verdict", { good: g.title, recover: recover, sphere: c.us ? "love" : recover ? "self" : sphereOf(c) });
+    return plan(c, "verdict", { sphere: c.us ? "love" : recover ? "self" : sphereOf(c) });
   }
 
   // «Когда…», «Сколько…», «Кто…»
   function formPlan(c) {
     var F = Q.forms;
     // «Скоро Новый год?» — тоже вопрос про время
-    if (c.words.length <= 5 && /^(а )?(уже )?скоро( |$)/.test(c.core) && anyOf("newYear", c)) return newYearPlan(c, true);
+    if (c.words.length <= 5 && /^(а )?(уже )?скоро( |$)/.test(c.core) && anyOf("newYear", c)) return newYearPlan(c);
     if (c.form === "when") {
-      if (anyOf("newYear", c)) return newYearPlan(c, true);
+      if (anyOf("newYear", c)) return newYearPlan(c);
       return plan(c, "when", anyOf("recover", c) ? { sphere: "self" } : null);
     }
     if (c.form === "howmany") {
-      if (anyOf("newYear", c)) return newYearPlan(c, false);
+      if (anyOf("newYear", c)) return newYearPlan(c);
       if (anyOf(["=стоит", "=стоят", "=стоить"], c)) return null; // про цену — что говорит карта о деньгах
       if (anyOf(F.howmanyStudy.words, c) || (anyOf(Q.positive, c) && !anyOf(F.howmanyGood.unless, c))) return plan(c, "howmany");
       return open(c);
@@ -815,27 +778,31 @@
     if (c.form === "who") {
       if (anyOf("love", c) || anyOf(F.whoLoveWords, c)) { // «Кто меня любит?», «Кто мне нравится?»
         c.us = true;
-        return plan(c, "fixed", { title: pick(F.whoLove.titles, c.r) });
+        return plan(c, "fixed", { say: pick(F.whoLove.titles, c.r) });
       }
       // «Кто самая красивая?» — тут и гадать нечего
       if (anyOf(F.whoBest.words, c)) {
         c.us = true;
-        return plan(c, "fixed", { title: "Ты, конечно", sphere: "self" });
+        return plan(c, "fixed", { say: "Ты, конечно", sphere: "self" });
       }
-      if (anyOf("win", c)) return plan(c, "verdict", { good: "Ты" });
+      if (anyOf("win", c)) return plan(c, "verdict");
     }
     return null;
   }
-  function newYearPlan(c, when) {
+  function newYearPlan(c) {
     var m = c.d.getMonth(), day = c.d.getDate();
-    var title = m === 11 && day === 31 ? "Уже сегодня ночью" : (when ? "Через " : "") + daysWord(daysToNewYear(c.d));
-    return plan(c, "fixed", { title: title, sphere: c.us ? "love" : "general", lead: TARO.leads.newYear });
+    var say = m === 11 && day === 31 ? "Новый год уже сегодня ночью" : "До Нового года " + daysWord(daysToNewYear(c.d));
+    return plan(c, "fixed", { say: say, sphere: c.us ? "love" : "general", lead: TARO.leads.newYear });
   }
+  // «Когда мы увидимся?» — на Новый год; «Встретим ли мы Новый год вместе?» — конечно, вместе
   function meetPlan(c, t) {
     c.us = true;
-    var m = c.d.getMonth(), day = c.d.getDate();
-    if (m === 11) return plan(c, "fixed", { title: t.title || "На Новый год", lead: day === 31 ? "Уже совсем скоро." : "До Нового года " + daysWord(daysToNewYear(c.d)) + "." });
-    return plan(c, "fixed", { title: "Это к MikleT", lead: "Тут карты передают слово ему: спроси лично." });
+    var m = c.d.getMonth(), day = c.d.getDate(), left = daysWord(daysToNewYear(c.d));
+    // «Увидимся ли мы скоро?», «MikleT приедет на Новый год?» — «Конечно»
+    var say = t.title || (c.form === "yesno" ? "Конечно" : "");
+    if (m === 11 && say) return plan(c, "fixed", { say: say, lead: day === 31 ? "Уже совсем скоро." : "До Нового года " + left + "." });
+    if (m === 11) return plan(c, "fixed", { say: "На Новый год, " + (day === 31 ? "уже совсем скоро" : "до него " + left) });
+    return plan(c, "fixed", { lead: "Тут карты передают слово MikleT: спроси у него лично." });
   }
 
   // «Пицца или суши?», «Надеть платье или джинсы?»: на каждый вариант своя карта, выбираем сильную
@@ -889,21 +856,20 @@
       if (one.words.indexOf("ли") >= 0 || one.words.some(function (w) { return goodFor(w); })) return analyze(raw[ok[0]], c.d, false);
     }
     if (!ok.length) ok = raw.map(function (x, n) { return n; });
-    var them = !!anyOf("them", c);
-    var titles = TARO.either.titles.filter(function (x) { return !them || x.indexOf("Выбирай") < 0; });
-    var titleOf = function (n) {
+    var E = TARO.either;
+    // Первая фраза ответа: какому варианту выпала карта
+    var leadOf = function (n) {
       var o = tidyOption(shown[n], shown);
-      if (o === "ты") return "Ты, конечно"; // «Кто красивее, я или она?»
-      return o.length <= 26 ? pick(titles, c.r).replace("{o}", o) : "Карты за " + ORD[n] + " вариант";
+      return o.length <= 26 ? E.lead.replace("{o}", o) : E.leadNth.replace("{n}", ORD[n]);
     };
-    // «Я или она?», «Он выберет меня или её?» — про вас: карты за тебя
+    // «Кто красивее, я или она?», «Он выберет меня или её?» — про вас: «Ты, конечно», «Тебя, конечно»
     for (var m = 0; m < ok.length; m++) {
       if (anyOf(Q.either.prefer, context(shown[ok[m]], c.d))) {
         c.us = true;
-        return plan(c, "fixed", { title: titleOf(ok[m]) });
+        var mine = tidyOption(shown[ok[m]], shown);
+        return plan(c, "fixed", { say: mine.length <= 26 ? mine.charAt(0).toUpperCase() + mine.slice(1) + ", конечно" : "Карты за тебя" });
       }
     }
-    var E = TARO.either;
     var cards = drawCards(c.us ? TARO.gentle : ALL_CARDS, ok.length, normalize(c.q) + "|" + isoDate(c.d));
     var lv = cards.map(function (id) { return c.us ? LEVEL.yes : LEVEL[MEAN[id].yn]; });
     var best = Math.max.apply(null, lv), top = [];
@@ -918,14 +884,14 @@
     } else if (ok.length > 2) {
       after = best < LEVEL.maybe ? (tieBad ? E.tieBadText : E.bothBad) : top.length > 1 ? E.othersEqual : E.others;
     }
-    return plan(c, "fixed", { title: tieBad ? E.tieBad : titleOf(ok[pickAt]), card: cards[pickAt], after: after });
+    return plan(c, "fixed", { say: leadOf(ok[pickAt]), card: cards[pickAt], after: after });
   }
   // «мой парень» → «твой парень», «Пицца» → «пицца», если она пишет с маленькой
   function tidyOption(o, all) {
     var s = o.split(" ").filter(function (w) { return normalize(w) !== "ли"; }).map(function (w) {
       var low = w.toLowerCase();
       return own(FLIP, low) ? FLIP[low] : w;
-    }).join(" ");
+    }).join(" ").replace(/(^| )со тобой/i, "$1с тобой").replace(/(^| )ко тебе/i, "$1к тебе").replace(/(^| )обо тебе/i, "$1о тебе");
     var lower = all.some(function (x) { return x !== o && /^[a-zа-яё]/.test(x); });
     if (lower && /^[A-ZА-ЯЁ][a-zа-яё]/.test(s)) s = s.charAt(0).toLowerCase() + s.slice(1);
     return s;
@@ -961,7 +927,7 @@
       q.textContent = a.q;
       var s = document.createElement("small");
       var card = cardById(a.card);
-      s.textContent = (card ? card.name + " · " : "") + a.title;
+      s.textContent = [card ? card.name : "", a.title].filter(Boolean).join(" · ");
       b.appendChild(q);
       b.appendChild(s);
       b.addEventListener("click", function () {
@@ -1123,7 +1089,9 @@
     $("a-cardtext").textContent = a.cardText || "";
     $("a-cardtext").hidden = !(card && a.cardText);
     $("a-line").hidden = !(card && a.cardText);
-    $("a-title").textContent = a.title;
+    // У ответов с картой заголовка нет; он остался у ответов без карты и у старых ответов из истории
+    $("a-title").textContent = a.title || "";
+    $("a-title").hidden = !a.title;
     var textBox = $("a-text");
     textBox.textContent = "";
     answerText(a).split("\n").forEach(function (part) {
@@ -1145,11 +1113,11 @@
 
   function share() {
     if (!current) return;
-    var title = current.title + (/[.!?…]$/.test(current.title) ? " " : ". ");
     var card = cardById(current.card);
+    var title = current.title ? current.title + (/[.!?…]$/.test(current.title) ? " " : ". ") : "";
     var text = "Спросила у карт: «" + current.q + "»\n" +
       (card ? "Выпала карта: " + card.name + "\n" : "") +
-      "Ответ: " + title + answerText(current);
+      (title || !card ? "Ответ: " : "") + title + answerText(current);
     var url = "https://t.me/share/url?url=" + encodeURIComponent(APP_LINK) + "&text=" + encodeURIComponent(text);
     haptic("light");
     if (tg && tg.openTelegramLink) {
