@@ -15,7 +15,7 @@
 
   function $(id) { return document.getElementById(id); }
 
-  // ---------- случайность, одинаковая для одного дня / одного вопроса ----------
+  // ---------- детерминированная случайность для вопросов и миграции старой карты дня ----------
   function hash(str) {
     var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
     for (var i = 0; i < str.length; i++) {
@@ -46,7 +46,7 @@
     }
     return arr;
   }
-  // Каждый день новый вариант; пока список не кончится, повторов нет
+  // Старый алгоритм карты дня — оставлен только для миграции уже открытых карт.
   function pickDay(list, name, dayNum) {
     var n = list.length;
     var cycle = Math.floor(dayNum / n);
@@ -74,7 +74,9 @@
   var DAY_CARDS = window.GOROSKOP_TARO.cards;
   var DECK = {};
   DAY_CARDS.forEach(function (c) { DECK[c.id] = c; });
-  var OPEN_KEY = "rasklad.opened"; // в какой день карта уже открыта (только в этом телефоне)
+  var OPEN_KEY = "rasklad.opened"; // прежняя версия: дата уже открытой карты
+  var DAILY_KEY = "rasklad.day.v2"; // дата и id карты (только на этом устройстве)
+  var dayInMemory = null;             // если localStorage недоступен
   var who = T.fallbackName;        // имя для расклада: берётся из Телеграма
   var today = null;                // расклад, который сейчас на экране
 
@@ -104,12 +106,13 @@
     });
   }
 
-  // Карта дня: одна и та же весь день; свой расклад на дату (custom) и особые дни (special) важнее
+  // Воспроизводим старую карту только тогда, когда пользователь уже открыл её
+  // до обновления приложения. Для новых дней этот алгоритм больше не используется.
   function specialCard(d) {
     var s = T.special && T.special[isoDate(d).slice(5)];
     return (s && s.card) || "";
   }
-  function readingFor(d) {
+  function legacyReadingFor(d) {
     var iso = isoDate(d), n = dayNumber(d);
     var set = (T.custom && T.custom[iso]) || (T.special && T.special[iso.slice(5)]) || null;
     var card = set && set.card && DECK[set.card];
@@ -125,6 +128,72 @@
     }
     var src = set && set.p1 ? set : card.day;
     return { card: card, keys: src.keys || card.day.keys, p1: src.p1, p2: src.p2, sum: src.sum, iso: iso, d: d };
+  }
+
+  function dailyConfig(d) {
+    var iso = isoDate(d);
+    return (T.custom && T.custom[iso]) || (T.special && T.special[iso.slice(5)]) || null;
+  }
+
+  // Выбор из всей колоды без исключений вокруг праздничных дат и без смещения
+  // от операции остатка: отбрасываем только числа за последней полной группой.
+  function randomIndex(n) {
+    try {
+      var value = new Uint32Array(1), range = 4294967296;
+      var limit = range - range % n;
+      do { window.crypto.getRandomValues(value); } while (value[0] >= limit);
+      return value[0] % n;
+    } catch (e) {
+      // Старые WebView без Web Crypto.
+      return Math.floor(Math.random() * n);
+    }
+  }
+
+  function dailyReading(d, card) {
+    var set = dailyConfig(d);
+    // Если конфигурация поменялась после открытия, не подставляем трактовку
+    // для другой карты, а сохраняем уже открытую карту.
+    var src = set && set.p1 && (!set.card || set.card === card.id) ? set : card.day;
+    return { card: card, keys: src.keys || card.day.keys, p1: src.p1, p2: src.p2, sum: src.sum, iso: isoDate(d), d: d };
+  }
+
+  function validDaily(record, iso) {
+    return !!(record && record.iso === iso && typeof record.card === "string" && own(DECK, record.card));
+  }
+
+  function saveDaily(d, card) {
+    var record = { iso: isoDate(d), card: card.id };
+    dayInMemory = record;
+    try { localStorage.setItem(DAILY_KEY, JSON.stringify(record)); } catch (e) { /* остаётся в памяти страницы */ }
+  }
+
+  // Только читаем уже открытую карту. Никакой новой случайности до нажатия.
+  function readingFor(d) {
+    var iso = isoDate(d), record = null, legacy = "";
+    if (validDaily(dayInMemory, iso)) return dailyReading(d, DECK[dayInMemory.card]);
+    try {
+      record = JSON.parse(localStorage.getItem(DAILY_KEY) || "null");
+    } catch (e) { /* испорченная запись не мешает открыть новую карту */ }
+    if (validDaily(record, iso)) {
+      dayInMemory = record;
+      return dailyReading(d, DECK[record.card]);
+    }
+    try { legacy = localStorage.getItem(OPEN_KEY) || ""; } catch (e) {}
+    if (legacy === iso) {
+      var old = legacyReadingFor(d);
+      saveDaily(d, old.card);
+      return old;
+    }
+    return null;
+  }
+
+  function drawDaily(d) {
+    var opened = readingFor(d);
+    if (opened) return opened;
+    var set = dailyConfig(d);
+    var card = set && set.card && own(DECK, set.card) ? DECK[set.card] : DAY_CARDS[randomIndex(DAY_CARDS.length)];
+    saveDaily(d, card);
+    return dailyReading(d, card);
   }
 
   function countdownText(d) {
@@ -208,11 +277,18 @@
   }
 
   // ---------- экран «Расклад» ----------
-  function loadOpened() { try { return localStorage.getItem(OPEN_KEY) || ""; } catch (e) { return ""; } }
-  function saveOpened(iso) { try { localStorage.setItem(OPEN_KEY, iso); } catch (e) { /* не страшно */ } }
-
   function renderReading() {
-    if (!today) return;
+    if (!today) {
+      $("tarot-front").textContent = "";
+      $("card-keys").textContent = "";
+      $("r-title").textContent = "Расклад «Карта дня»";
+      $("r-date").textContent = "";
+      $("r-card").textContent = "";
+      $("r-p1").textContent = "";
+      $("r-p2").textContent = "";
+      $("r-sum").textContent = "";
+      return;
+    }
     var d = today.d;
     $("r-title").textContent = "Расклад «Карта дня» для " + who.gen;
     $("r-date").textContent = "Дата гадания: " + pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear();
@@ -240,23 +316,41 @@
     var cd = countdownText(d);
     $("countdown").textContent = cd;
     $("countdown").hidden = !cd;
-    var back = $("tarot-back"), front = $("tarot-front");
+    var back = $("tarot-back");
     back.textContent = "";
     back.appendChild(cardBack());
-    front.textContent = "";
-    front.appendChild(cardFace(today.card));
     var piles = $("tarot").querySelectorAll(".pile");
     for (var i = 0; i < piles.length; i++) {
       piles[i].textContent = "";
       piles[i].appendChild(cardBack());
       piles[i].style.transform = PILE_REST[i];
     }
-    $("card-keys").textContent = today.keys || "";
+    renderDailyFace();
+    showCard(!!today, false);
+    renderedDay = isoDate(d);
+    scheduleDayRefresh();
+  }
+
+  function renderDailyFace() {
+    var front = $("tarot-front");
+    front.textContent = "";
+    if (today) {
+      front.appendChild(cardFace(today.card));
+      $("card-keys").textContent = today.keys || "";
+    }
     renderReading();
-    showCard(loadOpened() === today.iso, false);
-    renderedDay = today.iso;
   }
   var renderedDay = "";
+  var midnightTimer = null;
+  function scheduleDayRefresh() {
+    clearTimeout(midnightTimer);
+    var d = new Date();
+    var next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+    midnightTimer = setTimeout(function () {
+      if (renderedDay !== isoDate(new Date())) renderToday();
+      else scheduleDayRefresh();
+    }, Math.max(100, next.getTime() - d.getTime() + 100));
+  }
 
   function showCard(open, animate) {
     var t = $("tarot"), reading = $("reading");
@@ -319,9 +413,11 @@
   }
 
   function openCard() {
-    if (!today || drawing || $("tarot").classList.contains("open")) return;
-    if (renderedDay !== isoDate(new Date())) renderToday(); // наступил новый день
-    saveOpened(today.iso);
+    var d = new Date();
+    if (renderedDay !== isoDate(d)) renderToday(); // наступил новый день
+    if (today || drawing || $("tarot").classList.contains("open")) return;
+    today = drawDaily(d);
+    renderDailyFace();
     haptic("medium");
     var t = $("tarot"), lift = $("tarot-lift");
     if (reduceMotion || !lift.animate) { showCard(true, !reduceMotion); return; }
@@ -1387,7 +1483,9 @@
 
     if (location.hash === "#ask") showView("ask");
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden && !$("view-today").hidden && renderedDay !== isoDate(new Date())) renderToday();
+      if (document.hidden) return;
+      if (renderedDay !== isoDate(new Date())) renderToday();
+      else scheduleDayRefresh();
     });
     loadTelegram(p);
   }
