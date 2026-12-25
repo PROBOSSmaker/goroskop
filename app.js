@@ -718,7 +718,141 @@
     return null;
   }
 
-  function answerFor(q, d) {
+  var roles = ["Ситуация", "Препятствие", "Совет"];
+  var obstacles = {
+    fool: "За азартом легко пропустить важную мелочь. Что стоит проверить до первого шага?",
+    magician: "Желание всё контролировать мешает попросить о помощи.",
+    priestess: "Молчание оставляет слишком много места для догадок.",
+    empress: "Заботясь обо всех вокруг, легко забыть о своих желаниях.",
+    emperor: "Жёсткий план может помешать заметить более простой путь.",
+    hierophant: "Чужое «так принято» заглушает твой собственный ответ.",
+    lovers: "Желание угодить всем мешает сделать честный выбор.",
+    chariot: "В спешке легко потерять из виду, куда ты вообще хочешь попасть.",
+    strength: "Попытка держаться из последних сил мешает вовремя передохнуть.",
+    hermit: "Если долго обдумывать всё в одиночку, можно упустить полезный взгляд со стороны.",
+    wheel: "Пока ты ждёшь удачного поворота, часть возможностей проходит мимо.",
+    justice: "В поисках идеальной справедливости легко увязнуть в подсчёте, кто кому сколько должен.",
+    hanged: "Пауза затягивается. Какого именно сигнала ты ждёшь?",
+    death: "Трудно освободить место для нового, пока есть надежда вернуть всё как было.",
+    temperance: "В попытке найти компромисс можно уступить в самом важном.",
+    devil: "Сиюминутное удовольствие может обойтись дороже, чем кажется.",
+    tower: "Страх резких перемен заставляет держаться за то, что уже трещит по швам.",
+    star: "Красивая мечта пока обходится без конкретного плана.",
+    moon: "Тревога заполняет пробелы в информации. Какие догадки ты принимаешь за факты?",
+    sun: "Уверенность в успехе мешает увидеть слабое место в плане.",
+    judgement: "Слишком строгая оценка прошлых ошибок мешает попробовать снова.",
+    world: "Желание довести всё до совершенства мешает поставить точку.",
+    wands_1: "Первый порыв быстро пройдёт, если замахнуться сразу на всё.",
+    wands_2: "Сравнивать пути уже привычнее, чем выбрать один.",
+    wands_3: "Слишком многое поставлено на ответ, который ещё не пришёл.",
+    wands_4: "Ради привычного уюта легко отложить нужный разговор.",
+    wands_5: "В споре о том, кто прав, теряется общая цель.",
+    wands_6: "Ожидание похвалы может незаметно изменить твой выбор.",
+    wands_7: "Защищая свою позицию, можно принять полезный вопрос за нападение.",
+    wands_8: "События развиваются быстрее, чем ты успеваешь их осмыслить.",
+    wands_9: "После прошлых трудностей подвох мерещится даже там, где его нет.",
+    wands_10: "Лишние обязательства забирают силы, нужные для главного.",
+    wands_page: "Каждая новая идея отвлекает от предыдущей.",
+    wands_knight: "Нетерпение подталкивает пообещать больше, чем получится сделать.",
+    wands_queen: "За внешней уверенностью может прятаться страх показать сомнения.",
+    wands_king: "Увлечение большой целью мешает учесть возможности других людей.",
+    cups_1: "Сильное первое впечатление мешает разглядеть детали.",
+    cups_2: "Надежда на взаимность мешает прямо спросить о желаниях другого человека.",
+    cups_3: "В шуме дружеских советов трудно расслышать себя.",
+    cups_4: "Усталость делает даже интересные предложения скучными.",
+    cups_5: "Мысли о потере заслоняют то, что ещё можно сохранить.",
+    cups_6: "Ностальгия скрашивает прошлое и делает сравнение с настоящим нечестным.",
+    cups_7: "Среди красивых вариантов трудно отличить реальную возможность от фантазии.",
+    cups_8: "Уйти трудно, когда уже вложено столько сил.",
+    cups_9: "Привычное удовольствие может отвлекать от более важного желания.",
+    cups_10: "За красивой картинкой всеобщего счастья легко спрятать разногласия.",
+    cups_page: "Случайный знак легко принять за обещание.",
+    cups_knight: "Красивые слова могут затмить реальные поступки.",
+    cups_queen: "Чужие переживания занимают столько места, что своим уже тесно.",
+    cups_king: "Внешнее спокойствие мешает другим понять, что тебя задело.",
+    swords_1: "Резкая формулировка может закрыть разговор раньше времени.",
+    swords_2: "Откладывая выбор, ты оставляешь его обстоятельствам.",
+    swords_3: "Старая обида может придать новым словам болезненный смысл.",
+    swords_4: "После долгой паузы трудно вернуться в привычный ритм.",
+    swords_5: "Желание оставить за собой последнее слово может стоить доверия.",
+    swords_6: "Даже при смене обстановки старые привычки остаются с тобой.",
+    swords_7: "Попытка обойти неудобную тему только усложняет дело.",
+    swords_8: "Часть ограничений может существовать лишь в твоих предположениях.",
+    swords_9: "Мысленное повторение худшего сценария делает его слишком убедительным.",
+    swords_10: "После неудачи легко решить, что исчерпаны вообще все пути.",
+    swords_page: "Сбор новых сведений уже мешает разобраться в том, что известно.",
+    swords_knight: "Быстрая реакция не оставляет времени дослушать собеседника.",
+    swords_queen: "Слишком строгие требования отсекают вполне подходящие варианты.",
+    swords_king: "В логичном плане может не хватить места для живых чувств.",
+    pent_1: "Заметная выгода может заслонить скрытые расходы.",
+    pent_2: "Постоянное переключение между делами съедает время.",
+    pent_3: "Без ясных договорённостей даже хорошая команда дублирует работу.",
+    pent_4: "Страх потерять привычную опору мешает попробовать новое.",
+    pent_5: "Неловкость мешает рассказать, какой поддержки тебе сейчас не хватает.",
+    pent_6: "За помощью могут стоять невысказанные ожидания.",
+    pent_7: "Хочется увидеть результат раньше, чем он успеет созреть.",
+    pent_8: "Шлифовка деталей отвлекает от цели всей работы.",
+    pent_9: "Привычка справляться самостоятельно мешает принять помощь.",
+    pent_10: "Семейные ожидания могут расходиться с твоими планами.",
+    pent_page: "Подготовка затягивается, а до практики дело так и не доходит.",
+    pent_knight: "Привычный порядок трудно изменить, даже если он перестал помогать.",
+    pent_queen: "Бытовые заботы занимают всё время, которое хочется оставить себе.",
+    pent_king: "Стремление к надёжности может превратить любую неопределённость в повод отказаться."
+  };
+
+  function renderSpread(a, fresh) {
+    var row = $("spread"), box = $("a-text"), hint = $("spread-hint");
+    row.textContent = "";
+    row.hidden = hint.hidden = !a.spread;
+    $("share").hidden = false;
+    if (!a.spread) return;
+    var opened = 0;
+    function reveal(i, button, face) {
+      var item = a.spread[i], card = MEAN[item.id];
+      face.replaceChildren(cardFace(card));
+      button.disabled = true;
+      button.setAttribute("aria-label", roles[i] + " — " + card.name);
+      var part = document.createElement("div");
+      var heading = document.createElement("h3");
+      heading.className = "hand red";
+      heading.textContent = roles[i] + " — " + card.name;
+      var body = document.createElement("p");
+      body.textContent = item.text;
+      part.append(heading, body);
+      box.appendChild(part);
+      opened++;
+      hint.hidden = opened === 3;
+      $("share").hidden = !hint.hidden;
+      if (!hint.hidden) {
+        hint.textContent = "Открой карту «" + roles[opened] + "»";
+        if (fresh) row.children[opened].disabled = false;
+      }
+      if (fresh) {
+        face.classList.add("turned");
+        haptic("light");
+        if (opened === 3 && a.keep !== false) remember(a);
+      }
+    }
+    a.spread.forEach(function (item, i) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.disabled = i !== 0;
+      var face = document.createElement("span");
+      face.className = "tc tc-mini";
+      face.setAttribute("aria-hidden", "true");
+      face.appendChild(cardBack());
+      button.append(face, roles[i]);
+      row.appendChild(button);
+      button.addEventListener("click", function () { reveal(i, button, face); });
+      if (!fresh) reveal(i, button, face);
+    });
+    if (fresh) {
+      hint.textContent = "Открой карту «Ситуация»";
+      $("share").hidden = true;
+    }
+  }
+
+  function answerFor(q, d, deep) {
     var p = analyze(q, d, true);
     var a = { q: q, day: isoDate(d), title: p.title || "", text: p.text || "" };
     // На «привет», тяжёлые мысли и горе — без карты, только сам ответ
@@ -737,6 +871,21 @@
     a.title = "";
     var first = [sentence(p.say), p.lead, p.style === "when" ? whenOf(m, yn, p.gentle) : "", m[p.sphere] || m.general, p.after];
     a.text = everydayFor(q, p, m) || first.filter(Boolean).join(" ") + "\n" + m.advice;
+    if (deep) {
+      var pool = (p.gentle ? TARO.gentle : ALL_CARDS).filter(function (x) { return x !== id; });
+      var extra = drawCards(pool, 2, "deep|" + seed);
+      a.spread = [
+        { id: id, text: a.text.split("\n")[0] },
+        { id: extra[0], text: obstacles[extra[0]] },
+        { id: extra[1], text: MEAN[extra[1]].advice }
+      ];
+      a.text = a.spread.map(function (part, i) {
+        return roles[i] + " — " + MEAN[part.id].name + "\n" + part.text;
+      }).join("\n\n");
+      a.title = "Глубокий расклад";
+      delete a.card;
+      delete a.cardText;
+    }
     a.note = p.note || "";
     return a;
   }
@@ -1123,7 +1272,7 @@
     try { localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(0, HISTORY_MAX))); } catch (e) { /* приватный режим и т.п. */ }
   }
   function remember(a) {
-    var list = loadHistory().filter(function (x) { return !(x.q === a.q && x.day === a.day); });
+    var list = loadHistory().filter(function (x) { return !(x.q === a.q && x.day === a.day && !!x.spread === !!a.spread); });
     list.unshift(a);
     saveHistory(list);
     renderHistory();
@@ -1250,7 +1399,7 @@
     return t + 1380;
   }
 
-  function ask(q) {
+  function ask(q, deep) {
     q = (q || "").replace(/\s+/g, " ").trim();
     var input = $("q");
     if (!q) {
@@ -1267,9 +1416,9 @@
     $("hint").hidden = true;
     input.blur();
     $("answer").hidden = true;
-    $("ask-btn").disabled = true;
+    $("deep-btn").disabled = $("ask-btn").disabled = true;
     haptic("medium");
-    var a = answerFor(q, new Date());
+    var a = answerFor(q, new Date(), deep);
     var thinking = $("thinking");
     thinking.hidden = false;
     var wait = think(cardById(a.card));
@@ -1281,15 +1430,15 @@
       busy = false;
       stopThink();
       thinking.hidden = true;
-      $("ask-btn").disabled = false;
+      $("deep-btn").disabled = $("ask-btn").disabled = false;
       input.value = "";
-      showAnswer(a);
-      if (a.keep !== false) remember(a); // «привет» и тяжёлые мысли в историю не пишем
+      showAnswer(a, true);
+      if (!a.spread && a.keep !== false) remember(a); // «привет» и тяжёлые мысли в историю не пишем
       haptic("success");
     }, wait);
   }
 
-  function showAnswer(a) {
+  function showAnswer(a, fresh) {
     current = a;
     $("a-q").textContent = "«" + a.q + "»";
     var card = cardById(a.card);
@@ -1309,7 +1458,8 @@
     $("a-title").hidden = !a.title;
     var textBox = $("a-text");
     textBox.textContent = "";
-    answerText(a).split("\n").forEach(function (part) {
+    renderSpread(a, fresh);
+    if (!a.spread) answerText(a).split("\n").forEach(function (part) {
       var p = document.createElement("p");
       p.textContent = part;
       textBox.appendChild(p);
@@ -1434,6 +1584,7 @@
       chips.appendChild(b);
     });
 
+    $("deep-btn").addEventListener("click", function () { ask($("q").value, true); });
     $("ask-form").addEventListener("submit", function (e) {
       e.preventDefault();
       ask($("q").value);
