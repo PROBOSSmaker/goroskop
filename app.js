@@ -593,9 +593,9 @@
   // «MikleT, конечно» → «MikleT, конечно.»
   function sentence(s) { return s && !/[.!?…]$/.test(s) ? s + "." : s || ""; }
   // Карты тянутся без повторов: на «А или Б» у каждого варианта своя
-  function drawCards(pool, n, seed) {
-    var r = rng(hash("taro|" + seed)), left = pool.slice(), out = [];
-    for (var i = 0; i < n && left.length; i++) out.push(left.splice(Math.floor(r() * left.length), 1)[0]);
+  function drawCards(pool, n) {
+    var left = pool.slice(), out = [];
+    for (var i = 0; i < n && left.length; i++) out.push(left.splice(randomIndex(left.length), 1)[0]);
     return out;
   }
 
@@ -861,8 +861,7 @@
       if (p.keep === false) a.keep = false;
       return a;
     }
-    var seed = normalize(q) + "|" + a.day;
-    var id = p.card || drawCards(p.gentle ? TARO.gentle : ALL_CARDS, 1, seed)[0];
+    var id = p.card || drawCards(p.gentle ? TARO.gentle : ALL_CARDS, 1)[0];
     var m = MEAN[id], yn = p.gentle ? "yes" : m.yn;
     a.card = id;
     a.cardText = m.core;
@@ -873,7 +872,7 @@
     a.text = everydayFor(q, p, m) || first.filter(Boolean).join(" ") + "\n" + m.advice;
     if (deep) {
       var pool = (p.gentle ? TARO.gentle : ALL_CARDS).filter(function (x) { return x !== id; });
-      var extra = drawCards(pool, 2, "deep|" + seed);
+      var extra = drawCards(pool, 2);
       a.spread = [
         { id: id, text: a.text.split("\n")[0] },
         { id: extra[0], text: obstacles[extra[0]] },
@@ -1234,11 +1233,11 @@
         return plan(c, "fixed", { say: mine.length <= 26 ? mine.charAt(0).toUpperCase() + mine.slice(1) + ", конечно" : "Карты за тебя" });
       }
     }
-    var cards = drawCards(c.us ? TARO.gentle : ALL_CARDS, ok.length, normalize(c.q) + "|" + isoDate(c.d));
+    var cards = drawCards(c.us ? TARO.gentle : ALL_CARDS, ok.length);
     var lv = cards.map(function (id) { return c.us ? LEVEL.yes : LEVEL[MEAN[id].yn]; });
     var best = Math.max.apply(null, lv), top = [];
     lv.forEach(function (v, x) { if (v === best) top.push(x); });
-    var pickAt = top[Math.floor(c.r() * top.length)];
+    var pickAt = top[randomIndex(top.length)];
     var tieBad = best < LEVEL.maybe && top.length > 1;
     var after = "";
     if (ok.length === 2) {
@@ -1272,7 +1271,7 @@
     try { localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(0, HISTORY_MAX))); } catch (e) { /* приватный режим и т.п. */ }
   }
   function remember(a) {
-    var list = loadHistory().filter(function (x) { return !(x.q === a.q && x.day === a.day && !!x.spread === !!a.spread); });
+    var list = loadHistory();
     list.unshift(a);
     saveHistory(list);
     renderHistory();
@@ -1291,7 +1290,8 @@
       q.textContent = a.q;
       var s = document.createElement("small");
       var card = cardById(a.card);
-      s.textContent = [card ? card.name : "", a.title].filter(Boolean).join(" · ");
+      var names = a.spread ? a.spread.map(function (part) { return MEAN[part.id].name; }).join(", ") : "";
+      s.textContent = [card ? card.name : "", a.title, names].filter(Boolean).join(" · ");
       b.appendChild(q);
       b.appendChild(s);
       b.addEventListener("click", function () {
@@ -1569,20 +1569,6 @@
     setHello(nameFromLaunch(p));
     renderToday();
     renderHistory();
-
-    var chips = $("chips");
-    D.ask.examples.forEach(function (ex) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "chip";
-      b.textContent = ex;
-      b.addEventListener("click", function () {
-        haptic("select");
-        $("q").value = ex;
-        ask(ex);
-      });
-      chips.appendChild(b);
-    });
 
     $("deep-btn").addEventListener("click", function () { ask($("q").value, true); });
     $("ask-form").addEventListener("submit", function (e) {

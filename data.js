@@ -496,7 +496,6 @@ window.GOROSKOP_DATA = {
         id: "general",
         words: []
       }
-    ],
-    examples: ["Что ждёт на неделе?", "Всё получится?"]
+    ]
   }
 };
