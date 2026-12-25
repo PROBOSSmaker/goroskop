@@ -301,21 +301,7 @@ h1, h2, h3, p { margin: 0; }
 .btn-yellow:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
 .btn-ink { background: var(--ink); color: var(--paper); font-weight: 800; font-size: 15px; }
 .btn-ink:active { opacity: .85; }
-.btn:focus-visible, .tab:focus-visible, .chip:focus-visible, .link-btn:focus-visible, .hist-item:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
-
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip {
-  min-height: 38px;
-  padding: 0 12px;
-  border: 2px dashed var(--ink);
-  border-radius: 12px;
-  background: transparent;
-  color: var(--ink);
-  font: 800 13px/1.2 Nunito, system-ui, sans-serif;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.chip:active { background: var(--card); }
+.btn:focus-visible, .tab:focus-visible, .link-btn:focus-visible, .hist-item:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 
 .thinking {
   display: flex;
